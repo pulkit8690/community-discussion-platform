@@ -1,6 +1,7 @@
 package com.community.discussion.community;
 
 import com.community.discussion.auth.CurrentUser;
+import com.community.discussion.common.ResourceNotFoundException;
 import com.community.discussion.user.UserDirectory;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -40,6 +41,14 @@ public class CommunityController {
         Map<Long, String> owners = users.usernamesOf(all.stream().map(Community::getOwnerId)
                 .filter(Objects::nonNull).distinct().toList());
         return all.stream().map(c -> CommunityResponse.from(c, owners.get(c.getOwnerId()))).toList();
+    }
+
+    /** Public: one community by slug. Unknown or deleted is a 404. */
+    @GetMapping("/{slug}")
+    public CommunityResponse get(@PathVariable String slug) {
+        Community community = communities.findBySlug(slug).filter(c -> !c.isDeleted())
+                .orElseThrow(() -> new ResourceNotFoundException("Community not found."));
+        return CommunityResponse.from(community, community.getOwnerId() == null ? null : users.usernameOf(community.getOwnerId()));
     }
 
     @PostMapping

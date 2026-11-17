@@ -11,7 +11,7 @@ const CREDENTIAL_URLS = ['/api/auth/login', '/api/auth/register'];
  * The public GET routes (the server's permit list). They work without a token, so a 401 on one of them can only mean
  * the token we sent was bad.
  */
-const PUBLIC_GETS = [/^\/api\/communities$/, /^\/api\/communities\/[^/]+\/feed$/, /^\/api\/posts\/\d+$/, /^\/api\/search$/];
+const PUBLIC_GETS = [/^\/api\/communities$/, /^\/api\/communities\/[^/]+$/, /^\/api\/communities\/[^/]+\/feed$/, /^\/api\/posts\/\d+$/, /^\/api\/search$/];
 
 /**
  * The startup check "who am I?" is not a user action: if its token is rejected the session is just dropped, quietly.

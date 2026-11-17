@@ -18,6 +18,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/register/register-page').then((m) => m.RegisterPage),
   },
   {
+    path: 'create-community',
+    title: 'Create a community',
+    loadComponent: () => import('./pages/create-community/create-community-page').then((m) => m.CreateCommunityPage),
+  },
+  {
     path: 'c/:slug',
     title: 'Community',
     loadComponent: () => import('./pages/community/community-page').then((m) => m.CommunityPage),

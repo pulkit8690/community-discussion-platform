@@ -99,7 +99,7 @@ export class AuthService {
     }
   }
 
-  /** Logs in and loads /api/me, so the header can show the email as soon as this completes. */
+  /** Logs in and loads /api/me, so the header can show the username as soon as this completes. */
   login(email: string, password: string): Observable<MeResponse> {
     return this.api.login({ email, password }).pipe(
       tap((response) => this.setToken(response.accessToken)),
@@ -108,8 +108,8 @@ export class AuthService {
   }
 
   /** Registers, then logs in with the same credentials (the register response carries no token). */
-  register(email: string, password: string): Observable<MeResponse> {
-    return this.api.register({ email, password }).pipe(switchMap(() => this.login(email, password)));
+  register(email: string, username: string, password: string): Observable<MeResponse> {
+    return this.api.register({ email, username, password }).pipe(switchMap(() => this.login(email, password)));
   }
 
   loadUser(): Observable<MeResponse> {

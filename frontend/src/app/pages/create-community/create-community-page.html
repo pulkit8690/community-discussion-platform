@@ -1,0 +1,78 @@
+<h1>Create a community</h1>
+
+@if (!auth.isLoggedIn()) {
+  <p>
+    <a routerLink="/login" [queryParams]="{ returnUrl: '/create-community' }">Log in</a> or
+    <a routerLink="/register">register</a> to create a community.
+  </p>
+} @else {
+  <form class="panel" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    @if (error(); as e) {
+      <div class="alert" role="alert">
+        <p>{{ e.summary }}</p>
+        @if (e.fieldErrors.length > 0) {
+          <ul>
+            @for (f of e.fieldErrors; track f.field + f.message) {
+              <li>{{ f.field }}: {{ f.message }}</li>
+            }
+          </ul>
+        }
+      </div>
+    }
+
+    <div class="field">
+      <label for="community-slug">Slug</label>
+      <input
+        id="community-slug"
+        type="text"
+        formControlName="slug"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        aria-describedby="community-slug-hint"
+        [attr.aria-invalid]="slugError() !== null"
+      />
+      <p class="field__hint" id="community-slug-hint">
+        3 to 21 lowercase letters, digits or _. The address will be <strong>/c/{{ form.controls.slug.value || 'slug' }}</strong>
+        and it cannot be changed. Once taken, a slug stays taken, even if the community is deleted.
+      </p>
+      @if (slugError(); as problem) {
+        <p class="field__error">{{ problem }}</p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="community-name">Name</label>
+      <input
+        id="community-name"
+        type="text"
+        formControlName="name"
+        autocomplete="off"
+        [attr.maxlength]="maxName"
+        [attr.aria-invalid]="form.controls.name.touched && form.controls.name.invalid"
+      />
+      @if (form.controls.name.touched && form.controls.name.invalid) {
+        <p class="field__error">Give it a name (up to {{ maxName }} characters).</p>
+      }
+    </div>
+
+    <div class="field">
+      <label for="community-description">Description <span class="muted">(optional)</span></label>
+      <textarea
+        id="community-description"
+        formControlName="description"
+        rows="3"
+        [attr.maxlength]="maxDescription"
+        [attr.aria-invalid]="form.controls.description.invalid"
+      ></textarea>
+      <p class="field__hint counter" [class.counter--over]="form.controls.description.value.length > maxDescription">
+        {{ form.controls.description.value.length }} / {{ maxDescription }}
+      </p>
+    </div>
+
+    <div class="form-actions">
+      <button class="btn" type="submit" [disabled]="submitting()">{{ submitting() ? 'Creating…' : 'Create community' }}</button>
+      <a class="btn btn--quiet" routerLink="/">Cancel</a>
+    </div>
+  </form>
+}

@@ -1,0 +1,30 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgb(31 28 23 / 0.45);
+}
+
+.dialog {
+  width: 100%;
+  max-width: 26rem;
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 8px 28px rgb(31 28 23 / 0.25);
+}
+
+.dialog__title {
+  margin: 0 0 var(--space-2);
+  font-size: 1.2rem;
+}
+
+.dialog__message {
+  margin: 0 0 var(--space-4);
+  overflow-wrap: anywhere;
+}

@@ -29,6 +29,25 @@
   </div>
 
   <div class="field">
+    <label for="register-username">Username</label>
+    <input
+      id="register-username"
+      type="text"
+      formControlName="username"
+      autocomplete="username"
+      maxlength="20"
+      aria-describedby="register-username-hint"
+      [attr.aria-invalid]="usernameProblem() !== null"
+    />
+    <p class="field__hint" id="register-username-hint">
+      3 to 20 letters, digits, _ or -. Shown as <strong>u/{{ form.controls.username.value || 'username' }}</strong>.
+    </p>
+    @if (usernameProblem(); as problem) {
+      <p class="field__error">{{ problem }}</p>
+    }
+  </div>
+
+  <div class="field">
     <label for="register-password">Password</label>
     <input
       id="register-password"

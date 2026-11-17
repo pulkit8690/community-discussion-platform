@@ -1,5 +1,26 @@
 <p class="crumbs"><a routerLink="/">Communities</a> / <span>c/{{ slug() }}</span></p>
-<h1>c/{{ slug() }}</h1>
+@if (community.hasValue()) {
+  @let c = community.value();
+  <header class="community-header">
+    <h1>{{ c.name }}</h1>
+    <p class="community-header__slug">c/{{ c.slug }}</p>
+    @if (c.description) {
+      <p class="community-header__description">{{ c.description }}</p>
+    }
+    <p class="community-header__owner muted" data-testid="community-owner">
+      @if (c.ownerName) {
+        Created by u/{{ c.ownerName }}
+      } @else {
+        A starter community, owned by nobody
+      }
+    </p>
+    @if (isOwner()) {
+      <button class="btn btn--danger btn--small" type="button" (click)="askDeleteCommunity()">Delete community</button>
+    }
+  </header>
+} @else {
+  <h1>c/{{ slug() }}</h1>
+}
 
 <app-post-composer [slug]="slug()" />
 
@@ -32,8 +53,11 @@
             <h2 class="post-card__title"><a [routerLink]="['/posts', item.id]">{{ item.title }}</a></h2>
             <p class="post-card__preview">{{ previewText(item.bodyPreview) }}</p>
             <p class="post-card__meta">
-              u/{{ item.authorId }} · <app-time-ago [iso]="item.createdAt" /> ·
+              u/{{ item.authorName }} · <app-time-ago [iso]="item.createdAt" /> ·
               <a [routerLink]="['/posts', item.id]">{{ item.commentCount }} {{ item.commentCount === 1 ? 'comment' : 'comments' }}</a>
+              @if (isMine(item.authorId)) {
+                <app-item-menu label="post" (deleteRequested)="askDeletePost(item.id)" />
+              }
             </p>
           </div>
         </li>
@@ -58,4 +82,28 @@
   }
 } @else {
   <p class="muted" role="status">Loading the feed…</p>
+}
+
+@if (deleting(); as target) {
+  @if (target.kind === 'community') {
+    <app-confirm-dialog
+      heading="Delete this community?"
+      message="Its feed and every post in it stop being available, and it leaves the list. The slug stays reserved, so it cannot be created again. This cannot be undone."
+      confirmLabel="Delete community"
+      [requireText]="community.hasValue() ? community.value().name : slug()"
+      [busy]="deleteBusy()"
+      [error]="deleteError()"
+      (confirmed)="confirmDelete()"
+      (cancelled)="cancelDelete()"
+    />
+  } @else {
+    <app-confirm-dialog
+      heading="Delete this post?"
+      message="The title stays, but the text and your name are removed. Comments stay readable. This cannot be undone."
+      [busy]="deleteBusy()"
+      [error]="deleteError()"
+      (confirmed)="confirmDelete()"
+      (cancelled)="cancelDelete()"
+    />
+  }
 }

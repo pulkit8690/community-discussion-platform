@@ -259,3 +259,20 @@ a:hover {
   white-space: nowrap;
   border: 0;
 }
+
+/* ---- destructive actions and deleted items ---- */
+
+.btn--danger {
+  border-color: var(--danger);
+  background: var(--danger);
+}
+
+.btn--danger:hover {
+  border-color: #82200f;
+  background: #82200f;
+}
+
+.deleted {
+  color: var(--muted);
+  font-style: italic;
+}

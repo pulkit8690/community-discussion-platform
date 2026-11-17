@@ -159,6 +159,29 @@ class CommunityLifecycleTest extends AbstractContentTest {
         assertThat(count("SELECT COUNT(*) FROM communities WHERE slug = '" + slug + "'")).isEqualTo(1);
     }
 
+    @Test
+    void getOneCommunityIsPublicAndUnknownOrDeletedIs404() throws Exception {
+        Session owner = registerAndLogin();
+        String slug = newSlug();
+        postAs(owner.token(), "/api/communities", communityJson(slug, "Single", "About it")).andExpect(status().isCreated());
+
+        mvc.perform(get("/api/communities/" + slug)) // no token
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.slug").value(slug))
+                .andExpect(jsonPath("$.name").value("Single"))
+                .andExpect(jsonPath("$.description").value("About it"))
+                .andExpect(jsonPath("$.ownerId").value(owner.id()))
+                .andExpect(jsonPath("$.ownerName").value(owner.username()))
+                .andExpect(jsonPath("$.createdAt").isNotEmpty())
+                .andExpect(jsonPath("$.id").isNumber());
+        mvc.perform(get("/api/communities/java")).andExpect(status().isOk()).andExpect(jsonPath("$.ownerId").value(org.hamcrest.Matchers.nullValue()));
+        mvc.perform(get("/api/communities/no_such_one")).andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
+
+        deleteCommunity(owner.token(), slug).andExpect(status().isNoContent());
+        mvc.perform(get("/api/communities/" + slug)).andExpect(status().isNotFound());
+    }
+
     // ---- delete -------------------------------------------------------------------------------
 
     @Test

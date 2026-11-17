@@ -3,9 +3,12 @@ import { Component, computed, effect, inject, input, signal, untracked } from '@
 import { rxResource } from '@angular/core/rxjs-interop';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
+import { CommunitiesApi } from '../../api/communities-api';
 import { ThreadApi } from '../../api/thread-api';
 import { VoteApi } from '../../api/vote-api';
 import { CommentForm } from '../../components/comment-form';
+import { ConfirmDialog } from '../../components/confirm-dialog';
+import { ItemMenu } from '../../components/item-menu';
 import { TimeAgo } from '../../components/time-ago';
 import { VoteButtons } from '../../components/vote-buttons';
 import { AuthService } from '../../core/auth.service';
@@ -16,13 +19,14 @@ import { VoteTarget, findVote, setVote, voteKey } from './thread-state';
 /** One post with its comments and replies: reading, voting, commenting. */
 @Component({
   selector: 'app-thread-page',
-  imports: [RouterLink, VoteButtons, TimeAgo, CommentForm],
+  imports: [RouterLink, VoteButtons, TimeAgo, CommentForm, ItemMenu, ConfirmDialog],
   templateUrl: './thread-page.html',
   styleUrl: './thread-page.css',
 })
 export class ThreadPage {
   private readonly threadApi = inject(ThreadApi);
   private readonly voteApi = inject(VoteApi);
+  private readonly communitiesApi = inject(CommunitiesApi);
   private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
 
@@ -52,6 +56,11 @@ export class ThreadPage {
   protected readonly pending = signal<ReadonlySet<string>>(new Set());
   protected readonly voteError = signal<string | null>(null);
 
+  /** The post or comment the delete confirmation is open for, if any. */
+  protected readonly deleting = signal<{ kind: 'post' | 'comment'; id: number } | null>(null);
+  protected readonly deleteBusy = signal(false);
+  protected readonly deleteError = signal<string | null>(null);
+
   protected readonly commentCount = computed(() => {
     const t = this.thread.hasValue() ? this.thread.value() : undefined;
     return t ? t.comments.reduce((sum, c) => sum + 1 + c.replies.length, 0) : 0;
@@ -76,6 +85,55 @@ export class ThreadPage {
           this.thread.reload();
         }
       });
+    });
+  }
+
+  /** Only the author gets the menu; the server checks again (403). A deleted item has no author id, so never matches. */
+  protected isMine(authorId: number | null): boolean {
+    const me = this.auth.user();
+    return me !== null && authorId !== null && me.id === authorId;
+  }
+
+  protected askDelete(kind: 'post' | 'comment', id: number): void {
+    this.deleteError.set(null);
+    this.deleting.set({ kind, id });
+  }
+
+  protected cancelDelete(): void {
+    this.deleting.set(null);
+    this.deleteError.set(null);
+  }
+
+  protected confirmDelete(): void {
+    const target = this.deleting();
+    if (target === null || this.deleteBusy()) {
+      return;
+    }
+    this.deleteBusy.set(true);
+    this.deleteError.set(null);
+    const request = target.kind === 'post' ? this.threadApi.deletePost(target.id) : this.threadApi.deleteComment(target.id);
+    request.pipe(finalize(() => this.deleteBusy.set(false))).subscribe({
+      next: () => {
+        this.deleting.set(null);
+        if (target.kind === 'post') {
+          this.goToCommunityFeed();
+        } else {
+          this.thread.reload(); // keeps the old thread on screen while it loads, so the scroll position stays
+        }
+      },
+      error: (err: unknown) => this.deleteError.set(describeError(err).summary),
+    });
+  }
+
+  /** The thread only knows the community id, so the slug comes from the list; if that fails, home is a safe place. */
+  private goToCommunityFeed(): void {
+    const communityId = this.thread.hasValue() ? this.thread.value().post.communityId : null;
+    this.communitiesApi.list().subscribe({
+      next: (list) => {
+        const community = list.find((c) => c.id === communityId);
+        void this.router.navigate(community ? ['/c', community.slug] : ['/']);
+      },
+      error: () => void this.router.navigate(['/']),
     });
   }
 

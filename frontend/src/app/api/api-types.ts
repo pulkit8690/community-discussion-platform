@@ -1,6 +1,6 @@
 /**
  * TypeScript shapes of the API, written by hand from the live OpenAPI document (GET /v3/api-docs, springdoc 3.2.0,
- * fetched 2026-11-17) and checked against real responses.
+ * re-fetched 2026-11-17 after soft deletes, usernames and community create/delete) and checked against real responses.
  *
  * Where the document is silent or imprecise, these types follow what the server actually does:
  *  - the document has no `required` lists for responses (they are Java records), so nullable and omitted fields are
@@ -18,6 +18,8 @@
 
 export interface RegisterRequest {
   email: string;
+  /** 3 to 20 of letters, digits, underscore, hyphen; unique ignoring case. Shown as `u/username`. */
+  username: string;
   /** 8 to 72 UTF-8 bytes (the document only says minLength 8). */
   password: string;
 }
@@ -25,6 +27,7 @@ export interface RegisterRequest {
 export interface RegisterResponse {
   id: number;
   email: string;
+  username: string;
   createdAt: string;
 }
 
@@ -43,6 +46,7 @@ export interface TokenResponse {
 export interface MeResponse {
   id: number;
   email: string;
+  username: string;
   createdAt: string;
 }
 
@@ -54,6 +58,18 @@ export interface CommunityResponse {
   name: string;
   description: string | null;
   createdAt: string;
+  /** null for the seeded communities, which nobody owns and nobody can delete. */
+  ownerId: number | null;
+  ownerName: string | null;
+}
+
+export interface CreateCommunityRequest {
+  /** `^[a-z0-9_]{3,21}$`, and not one of the reserved words (all, popular, home, new, create, submit, search, login, register). */
+  slug: string;
+  /** 1 to 50 characters, not blank. */
+  name: string;
+  /** Up to 500 characters; optional. */
+  description?: string;
 }
 
 export interface FeedItem {
@@ -63,6 +79,8 @@ export interface FeedItem {
   bodyPreview: string;
   score: number;
   authorId: number;
+  /** The author's username. A feed never lists deleted posts, so both are always present here. */
+  authorName: string;
   communityId: number;
   createdAt: string;
   commentCount: number;
@@ -87,11 +105,17 @@ export interface CreatePostRequest {
 export interface PostResponse {
   id: number;
   communityId: number;
-  authorId: number;
+  /** null when the post is deleted (explicit null, never absent). */
+  authorId: number | null;
+  /** The username; null when the post is deleted. */
+  authorName: string | null;
   title: string;
-  body: string;
+  /** null when the post is deleted. */
+  body: string | null;
   score: number;
   createdAt: string;
+  /** True for a soft-deleted post: the title and score stay, the body and the author are gone. */
+  deleted: boolean;
   /** 1, -1 or 0 for a caller with a valid token on the thread endpoint; omitted otherwise. */
   myVote?: number;
 }
@@ -106,10 +130,13 @@ export interface CommentResponse {
   postId: number;
   /** null for a top-level comment, else the id of the comment this replies to. */
   parentId: number | null;
-  authorId: number;
-  body: string;
+  /** null when the comment is deleted. */
+  authorId: number | null;
+  authorName: string | null;
+  body: string | null;
   score: number;
   createdAt: string;
+  deleted: boolean;
   myVote?: number;
 }
 
@@ -117,10 +144,12 @@ export interface CommentResponse {
 export interface ThreadComment {
   id: number;
   postId: number;
-  authorId: number;
-  body: string;
+  authorId: number | null;
+  authorName: string | null;
+  body: string | null;
   score: number;
   createdAt: string;
+  deleted: boolean;
   myVote?: number;
   replies: CommentResponse[];
 }

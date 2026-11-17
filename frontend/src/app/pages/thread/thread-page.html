@@ -6,20 +6,34 @@
   <p class="crumbs"><a routerLink="/">Communities</a></p>
   <article class="post">
     <div class="post__vote">
-      <app-vote-buttons
-        [score]="t.post.score"
-        [myVote]="t.post.myVote"
-        [pending]="isPending({ kind: 'post', id: t.post.id })"
-        label="post"
-        (voted)="vote({ kind: 'post', id: t.post.id }, $event)"
-      />
+      @if (!t.post.deleted) {
+        <app-vote-buttons
+          [score]="t.post.score"
+          [myVote]="t.post.myVote"
+          [pending]="isPending({ kind: 'post', id: t.post.id })"
+          label="post"
+          (voted)="vote({ kind: 'post', id: t.post.id }, $event)"
+        />
+      }
     </div>
     <div class="post__main">
       <h1 class="post__title">{{ t.post.title }}</h1>
       <p class="meta">
-        u/{{ t.post.authorId }} · <app-time-ago [iso]="t.post.createdAt" />
+        @if (t.post.deleted) {
+          <span class="deleted" data-testid="post-author">[deleted]</span>
+        } @else {
+          <span data-testid="post-author">u/{{ t.post.authorName }}</span>
+        }
+        · <app-time-ago [iso]="t.post.createdAt" />
+        @if (isMine(t.post.authorId)) {
+          <app-item-menu label="post" (deleteRequested)="askDelete('post', t.post.id)" />
+        }
       </p>
-      <div class="body">{{ t.post.body }}</div>
+      @if (t.post.deleted) {
+        <div class="body deleted" data-testid="post-body">[deleted]</div>
+      } @else {
+        <div class="body" data-testid="post-body">{{ t.post.body }}</div>
+      }
     </div>
   </article>
 
@@ -37,19 +51,35 @@
     <ul class="comment-list">
       @for (c of t.comments; track c.id) {
         <li class="comment" [attr.id]="'comment-' + c.id">
-          <p class="meta">u/{{ c.authorId }} · <app-time-ago [iso]="c.createdAt" /></p>
-          <div class="body">{{ c.body }}</div>
-          <div class="actions">
-            <app-vote-buttons
-              [horizontal]="true"
-              [score]="c.score"
-              [myVote]="c.myVote"
-              [pending]="isPending({ kind: 'comment', id: c.id })"
-              [label]="'comment by u/' + c.authorId"
-              (voted)="vote({ kind: 'comment', id: c.id }, $event)"
-            />
-            <button class="btn btn--quiet btn--small" type="button" (click)="startReply(c.id)">Reply</button>
-          </div>
+          <p class="meta">
+            @if (c.deleted) {
+              <span class="deleted" data-testid="comment-author">[deleted]</span>
+            } @else {
+              <span data-testid="comment-author">u/{{ c.authorName }}</span>
+            }
+            · <app-time-ago [iso]="c.createdAt" />
+            @if (isMine(c.authorId)) {
+              <app-item-menu label="comment" (deleteRequested)="askDelete('comment', c.id)" />
+            }
+          </p>
+          @if (c.deleted) {
+            <div class="body deleted" data-testid="comment-body">[deleted]</div>
+          } @else {
+            <div class="body" data-testid="comment-body">{{ c.body }}</div>
+            <div class="actions">
+              <app-vote-buttons
+                [horizontal]="true"
+                [score]="c.score"
+                [myVote]="c.myVote"
+                [pending]="isPending({ kind: 'comment', id: c.id })"
+                [label]="'comment by u/' + c.authorName"
+                (voted)="vote({ kind: 'comment', id: c.id }, $event)"
+              />
+              @if (!t.post.deleted) {
+                <button class="btn btn--quiet btn--small" type="button" (click)="startReply(c.id)">Reply</button>
+              }
+            </div>
+          }
 
           @if (replyingTo() === c.id) {
             <div class="reply-form">
@@ -61,18 +91,32 @@
             <ul class="reply-list">
               @for (r of c.replies; track r.id) {
                 <li class="comment comment--reply" [attr.id]="'comment-' + r.id">
-                  <p class="meta">u/{{ r.authorId }} · <app-time-ago [iso]="r.createdAt" /></p>
-                  <div class="body">{{ r.body }}</div>
-                  <div class="actions">
-                    <app-vote-buttons
-                      [horizontal]="true"
-                      [score]="r.score"
-                      [myVote]="r.myVote"
-                      [pending]="isPending({ kind: 'comment', id: r.id })"
-                      [label]="'reply by u/' + r.authorId"
-                      (voted)="vote({ kind: 'comment', id: r.id }, $event)"
-                    />
-                  </div>
+                  <p class="meta">
+                    @if (r.deleted) {
+                      <span class="deleted" data-testid="comment-author">[deleted]</span>
+                    } @else {
+                      <span data-testid="comment-author">u/{{ r.authorName }}</span>
+                    }
+                    · <app-time-ago [iso]="r.createdAt" />
+                    @if (isMine(r.authorId)) {
+                      <app-item-menu label="reply" (deleteRequested)="askDelete('comment', r.id)" />
+                    }
+                  </p>
+                  @if (r.deleted) {
+                    <div class="body deleted" data-testid="comment-body">[deleted]</div>
+                  } @else {
+                    <div class="body" data-testid="comment-body">{{ r.body }}</div>
+                    <div class="actions">
+                      <app-vote-buttons
+                        [horizontal]="true"
+                        [score]="r.score"
+                        [myVote]="r.myVote"
+                        [pending]="isPending({ kind: 'comment', id: r.id })"
+                        [label]="'reply by u/' + r.authorName"
+                        (voted)="vote({ kind: 'comment', id: r.id }, $event)"
+                      />
+                    </div>
+                  }
                 </li>
               }
             </ul>
@@ -82,7 +126,9 @@
     </ul>
 
     <div class="comment-form-wrap">
-      @if (auth.isLoggedIn()) {
+      @if (t.post.deleted) {
+        <p class="muted">This post was deleted, so it is closed for new comments.</p>
+      } @else if (auth.isLoggedIn()) {
         <app-comment-form mode="comment" [targetId]="t.post.id" (posted)="onPosted()" />
       } @else {
         <p><a [routerLink]="['/login']" [queryParams]="{ returnUrl: '/posts/' + t.post.id }">Log in to comment</a></p>
@@ -91,4 +137,19 @@
   </section>
 } @else {
   <p class="muted" role="status">Loading the thread…</p>
+}
+
+@if (deleting(); as target) {
+  <app-confirm-dialog
+    [heading]="target.kind === 'post' ? 'Delete this post?' : 'Delete this comment?'"
+    [message]="
+      target.kind === 'post'
+        ? 'The title stays, but the text and your name are removed. Comments stay readable. This cannot be undone.'
+        : 'The text and your name are removed; replies stay readable. This cannot be undone.'
+    "
+    [busy]="deleteBusy()"
+    [error]="deleteError()"
+    (confirmed)="confirmDelete()"
+    (cancelled)="cancelDelete()"
+  />
 }

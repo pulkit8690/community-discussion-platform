@@ -1,5 +1,6 @@
 <h1>Communities</h1>
 <p class="muted">Pick a community to read what is hot this week.</p>
+<p><a class="btn btn--small" routerLink="/create-community">Create a community</a></p>
 
 @if (error(); as e) {
   <div class="alert" role="alert">
@@ -11,7 +12,7 @@
     @for (c of list; track c.id) {
       <li class="community-list__item">
         <a class="community-list__name" [routerLink]="['/c', c.slug]">{{ c.name }}</a>
-        <span class="community-list__slug">c/{{ c.slug }}</span>
+        <span class="community-list__slug">c/{{ c.slug }}@if (c.ownerName) { · by u/{{ c.ownerName }}}</span>
         @if (c.description) {
           <p class="community-list__description">{{ c.description }}</p>
         }

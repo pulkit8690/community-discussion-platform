@@ -87,7 +87,7 @@ class SecurityConfigTest extends AbstractAuthTest {
 
     /** The public GET matchers are in place: those paths are not 401/403 (a missing resource is a 404). */
     @ParameterizedTest
-    @ValueSource(strings = {"/api/communities", "/api/communities/java/feed", "/api/posts/1", "/api/search"})
+    @ValueSource(strings = {"/api/communities", "/api/communities/java", "/api/communities/java/feed", "/api/posts/1", "/api/search"})
     void publicGetPathsAreNotBlockedBySecurity(String path) throws Exception {
         int status = mvc.perform(get(path)).andReturn().getResponse().getStatus();
         assertThat(status).as(path).isNotIn(401, 403);
@@ -95,7 +95,7 @@ class SecurityConfigTest extends AbstractAuthTest {
 
     /** Everything that is not explicitly public needs a token, including paths that do not exist (deny by default). */
     @ParameterizedTest
-    @ValueSource(strings = {"/api/me", "/api/nope", "/api/communities/java", "/api/communities/java/posts",
+    @ValueSource(strings = {"/api/me", "/api/nope", "/api/communities/java/posts",
             "/api/communities/java/feed/extra", "/api/posts/1/comments", "/api/posts/1/vote",
             "/actuator/info", "/actuator/metrics"})
     void everythingElseNeedsAToken(String path) throws Exception {

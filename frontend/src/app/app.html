@@ -3,9 +3,13 @@
     <a class="brand" routerLink="/" aria-label="Community, home">community</a>
     <nav class="site-nav" aria-label="Account">
       @if (auth.isLoggedIn()) {
-        <span class="site-nav__user" data-testid="signed-in-as">{{ auth.user()?.email ?? 'Signed in' }}</span>
+        <a class="site-nav__link" routerLink="/create-community">Create community</a>
+        <span class="site-nav__user" data-testid="signed-in-as">
+          @if (auth.user(); as me) {u/{{ me.username }}} @else {Signed in}
+        </span>
         <button class="btn btn--quiet" type="button" (click)="auth.logout()">Log out</button>
       } @else {
+        <a class="site-nav__link" routerLink="/create-community">Create community</a>
         <a class="site-nav__link" routerLink="/login">Log in</a>
         <a class="btn btn--small" routerLink="/register">Register</a>
       }

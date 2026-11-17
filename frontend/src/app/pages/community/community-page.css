@@ -72,3 +72,31 @@
   display: inline-block;
   min-width: 5rem;
 }
+
+.community-header h1 {
+  margin-bottom: var(--space-1);
+}
+
+.community-header__slug {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+}
+
+.community-header__description {
+  max-width: var(--measure);
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.community-header__owner {
+  margin: 0 0 var(--space-3);
+  font-size: 0.9rem;
+}
+
+.post-card__meta app-item-menu {
+  margin-left: var(--space-2);
+}
+
+.community-header {
+  margin-bottom: var(--space-4);
+}

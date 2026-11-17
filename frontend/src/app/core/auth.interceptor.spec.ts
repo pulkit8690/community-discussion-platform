@@ -130,7 +130,7 @@ describe('authInterceptor', () => {
   describe('a 401 on a request that carried a token', () => {
     const unauthorized = { status: 401, statusText: 'Unauthorized' };
 
-    it.each(['/api/communities', '/api/communities/java/feed?page=0&size=20', '/api/posts/7'])(
+    it.each(['/api/communities', '/api/communities/java', '/api/communities/java/feed?page=0&size=20', '/api/posts/7'])(
       'on the PUBLIC GET %s: clears the session and retries once WITHOUT the token, with no redirect',
       (url) => {
         const auth = setup(validToken());
@@ -172,6 +172,10 @@ describe('authInterceptor', () => {
       ['POST', '/api/posts/7/comments'],
       ['POST', '/api/comments/3/replies'],
       ['POST', '/api/communities/java/posts'],
+      ['POST', '/api/communities'],
+      ['DELETE', '/api/communities/java'], // same path as a public GET, but a delete is an action: no retry
+      ['DELETE', '/api/posts/7'],
+      ['DELETE', '/api/comments/3'],
     ])('on the authenticated action %s %s: clears the session and redirects to /login, no retry', async (method, url) => {
       const auth = setup(validToken());
       await router.navigateByUrl('/posts/7');
