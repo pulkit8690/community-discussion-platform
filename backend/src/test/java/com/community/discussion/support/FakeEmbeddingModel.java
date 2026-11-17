@@ -21,6 +21,12 @@ public class FakeEmbeddingModel implements EmbeddingModel {
 
     private volatile boolean failing;
     private final AtomicInteger calls = new AtomicInteger();
+    private final java.util.Map<String, float[]> pinned = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Makes this exact text embed to the given vector, so a test controls the cosine similarity between texts. */
+    public void pin(String text, float[] vector) {
+        pinned.put(text, vector.clone());
+    }
 
     public void setFailing(boolean failing) {
         this.failing = failing;
@@ -59,6 +65,10 @@ public class FakeEmbeddingModel implements EmbeddingModel {
         calls.incrementAndGet();
         if (failing) {
             throw new IllegalStateException("embedding model unavailable (injected by the test)");
+        }
+        float[] fixed = pinned.get(text);
+        if (fixed != null) {
+            return fixed.clone();
         }
         Random random = new Random(text.hashCode());
         float[] vector = new float[DIMENSIONS];

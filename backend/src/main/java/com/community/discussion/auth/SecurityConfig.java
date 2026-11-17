@@ -1,5 +1,7 @@
 package com.community.discussion.auth;
 
+import com.community.discussion.admin.AdminKeyFilter;
+import com.community.discussion.admin.AdminProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -11,6 +13,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -20,12 +23,13 @@ import java.util.List;
 
 @Configuration(proxyBeanMethods = false)
 @EnableMethodSecurity
-@EnableConfigurationProperties({JwtProperties.class, CorsProperties.class})
+@EnableConfigurationProperties({JwtProperties.class, CorsProperties.class, AdminProperties.class})
 class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityProblemHandlers problemHandlers,
-                                            CorsConfigurationSource corsConfigurationSource) throws Exception {
+                                            CorsConfigurationSource corsConfigurationSource,
+                                            AdminProperties adminProperties) throws Exception {
         http
                 // CSRF protection defends cookie-based sessions, where the browser attaches credentials on its
                 // own. This API is stateless: the JWT travels in the Authorization header, which a browser never
@@ -34,7 +38,10 @@ class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // operator endpoints: the X-Admin-Key header is checked first and grants the ADMIN authority
+                .addFilterBefore(new AdminKeyFilter(adminProperties), BasicAuthenticationFilter.class)
                 .authorizeHttpRequests(auth -> auth
+                        .requestMatchers("/api/admin/**", "/actuator/metrics", "/actuator/metrics/**").hasAuthority("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         // Exactly the public reads in the plan, and nothing wider: "*" is one path segment, so a
                         // future GET under these prefixes is private unless it is listed here on purpose.

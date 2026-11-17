@@ -2,6 +2,7 @@ package com.community.discussion.common;
 
 import com.community.discussion.auth.EmailAlreadyRegisteredException;
 import com.community.discussion.auth.InvalidCredentialsException;
+import com.community.discussion.admin.ReindexService;
 import com.community.discussion.auth.UsernameTakenException;
 import com.community.discussion.comment.ReplyNestingException;
 import com.community.discussion.vote.InvalidVoteValueException;
@@ -86,6 +87,16 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail conflict(ConflictException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle(ex.title());
+        return problem;
+    }
+
+    @ExceptionHandler(ReindexService.ReindexInterruptedException.class)
+    ProblemDetail reindexInterrupted(ReindexService.ReindexInterruptedException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+        problem.setTitle("Reindex interrupted");
+        problem.setProperty("indexed", ex.done().indexed());
+        problem.setProperty("removed", ex.done().removed());
+        problem.setProperty("batches", ex.done().batches());
         return problem;
     }
 

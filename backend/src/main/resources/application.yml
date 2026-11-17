@@ -71,6 +71,9 @@ search:
     model-dir: ${MODEL_DIR:./models}
 
 app:
+  admin:
+    # Shared secret for operator endpoints (reindex, metrics): header X-Admin-Key. Unset = those endpoints are off.
+    key: ${ADMIN_KEY:}
   jwt:
     # No default on purpose: JWT_SECRET must be set (at least 32 bytes) or the app refuses to start.
     secret: ${JWT_SECRET:}

@@ -109,6 +109,7 @@ score, and a new post appears in the feed at once because creating a post evicts
 | Variable | Needed | Default | Notes |
 |---|---|---|---|
 | `JWT_SECRET` | **yes** | none | at least 32 bytes (256 bits, the HS256 minimum). The app refuses to start without it, on purpose |
+| `ADMIN_KEY` | no | unset | shared secret for operator endpoints (`POST /api/admin/reindex`, later `/actuator/metrics`), sent as header `X-Admin-Key`. Unset = `/api/admin/*` answers 404 |
 | `DB_PORT` | no | `3306` | host port of MySQL. Read by **both** Compose and the app, so just export it once (below) |
 | `REDIS_PORT` | no | `6379` | host port of Redis. Read by **both** Compose and the app (the feed cache), like `DB_PORT` |
 | `REDIS_HOST` | no | `localhost` | where the app finds Redis |
@@ -165,6 +166,8 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | DELETE | `/api/posts/{id}` | token | author only (`403` otherwise, `404` if unknown). Soft delete; `204`, and `204` again if repeated |
 | DELETE | `/api/comments/{id}` | token | author only, same codes. Soft delete; the comment stays in the tree |
 | POST | `/api/communities/{slug}/posts` | token | title 1 to 300 characters, body 1 to 10,000; the author is the token's user, never the request body; `404` for an unknown slug. Inserts the post and one `post.created` outbox row in one transaction |
+| GET | `/api/search?q=...` | public | `q` 2 to 200 characters (after trimming), else `400`. `{results, servedBy}`: up to 10 results (id, title, bodyPreview, score = the post vote score, communitySlug, authorName, createdAt, commentCount, similarity), `servedBy` is `vector` or `fulltext` (see "Search") |
+| POST | `/api/admin/reindex` | header `X-Admin-Key` | rebuilds the vector index from MySQL (see "Search"). `404` when the API has no `ADMIN_KEY`, `401` for a wrong or missing key (a user token is not enough), `409` when indexing is off, `503` with the counts so far if the model or Qdrant is down |
 | GET | `/api/communities/{slug}/feed?page=0&size=20` | public | hot ranking, last 7 days only (see below). `page` >= 0, `size` 1 to 50, else `400`. Items: id, title, bodyPreview (200 chars), score, authorId, communityId, createdAt, commentCount. Page 0 at size 20 is cached in Redis for 45 s (see "Feed cache"); every other page or size is not |
 | GET | `/api/posts/{id}` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. **At most 200 top-level comments are returned**, best first; replies only for those; no paging yet. With a valid bearer token every post, comment and reply also carries `myVote` (1, -1, or 0 for no vote); anonymous callers get no `myVote` field. **A bad or expired token on this public route is a `401`**, not an anonymous response: Spring authenticates any bearer token that is sent, so a client must not send a stale token |
 | POST | `/api/posts/{id}/comments` | token | body 1 to 10,000 characters; `404` if the post does not exist |
@@ -226,6 +229,38 @@ still readable. Delete is by the author only (a moderator role comes later); rep
 The search consumer routes on the outbox `event_type`, which the publisher sends as the `event-type` record header:
 `post.created` and `post.updated` embed and upsert the point, `post.deleted` removes it (deleting a missing point is fine).
 A record without the header counts as `post.created`; an unknown type is dead-lettered.
+
+## Search
+
+`GET /api/search?q=` is **semantic search with a keyword fallback**, not a hybrid: a response is served by one path and says
+which in `servedBy`.
+
+1. **Vector path** (`servedBy: "vector"`). The query is embedded (title and body of a post are embedded the same way) through
+   the Resilience4j circuit breaker `search-embedding` (2 s time limit, `automaticTransitionFromOpenToHalfOpenEnabled`; a
+   different instance from the indexing consumer breaker, so failing index writes never trip query traffic). Qdrant returns the
+   nearest K x 3 = 30 points; they are **hydrated from MySQL through one visibility predicate** (`PostVisibility`: a deleted
+   post, or a post in a deleted community, is dropped even if its point is still in Qdrant; this is the single place where
+   private-community membership will be added), kept in similarity order, cut with a **relative cut** and then to K = 10.
+2. **Relative cut.** A hit is kept only if its similarity is at least `search.relative-cut` (default 0.6) times the best usable
+   hit's similarity. An absolute minimum score does not work with MiniLM: its cosine scores are low and close together (measured
+   with the real model, `./mvnw test -Ponnx -Dtest=OnnxSearchQualityTest`: the correct top hit scored anywhere from 0.228 to
+   0.579 across five queries, so no single floor fits them all). The best hit always survives, so **a nonsense query can still return a
+   vector hit**; there is no "weak result" fallback because no absolute floor separates good from bad (numbers in the table below).
+3. **Keyword fallback** (`servedBy: "fulltext"`): `MATCH(title, body) AGAINST (? IN NATURAL LANGUAGE MODE)` with the query as a
+   bound parameter (operators and SQL in the query are inert text), the same visibility predicate, limit K. It serves when: the
+   embedder throws or times out, the breaker is OPEN (the model is not even called), Qdrant fails or has no collection, the
+   vector path yields no usable hit (for example an empty collection), or `search.indexing.enabled=false`.
+
+`search_served{path=vector|fulltext}` counts what was served, and every request logs its path.
+
+**Indexing lag (accepted).** A new post is in MySQL at once but reaches the vector index only after the outbox publisher and
+the consumer handled it, so for a moment the default path does not return it; the keyword path finds it when it is the one serving.
+
+**Reindex.** `POST /api/admin/reindex` (or `ADMIN_KEY=... scripts/reindex.sh`) rebuilds the collection from the `posts` table
+in batches of 100 through the same embedding path and breaker as live events, with the same deterministic point ids, so it is
+safe to run twice. Deleted posts and posts in deleted communities are not indexed (and a stale point of one is removed). It is
+the repair path: replaying the topic is not, because retention will not hold the full history. `ADMIN_KEY` is a deploy-time
+shared secret, compared in constant time, never logged; it is a key, not a role.
 
 ## The hot feed
 

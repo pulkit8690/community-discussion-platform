@@ -76,6 +76,11 @@ public class QdrantIndex {
         }
     }
 
+    /** Forget that the collection was seen to exist, so the next call checks (and recreates it if it was wiped). */
+    public void resetCollectionState() {
+        collectionReady = false;
+    }
+
     /** True when Qdrant answers its health check; never throws. Used by the probe that resumes a paused consumer. */
     public boolean healthy() {
         try {

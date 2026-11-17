@@ -53,7 +53,8 @@ import static org.awaitility.Awaitility.await;
         "search.indexing.breaker.call-timeout=2s",
         "search.indexing.backoff.initial=50ms",
         "search.indexing.backoff.max=200ms",
-        "search.qdrant.call-timeout=1s"
+        "search.qdrant.call-timeout=1s",
+        "app.admin.key=test-admin-key"
 })
 @Import(IndexingContainersConfig.class)
 public abstract class AbstractIndexingTest extends AbstractContentTest {
