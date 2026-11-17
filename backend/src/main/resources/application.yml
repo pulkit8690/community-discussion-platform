@@ -18,6 +18,15 @@ spring:
   flyway:
     enabled: true
 
+app:
+  jwt:
+    # No default on purpose: JWT_SECRET must be set (at least 32 bytes) or the app refuses to start.
+    secret: ${JWT_SECRET:}
+    ttl: 24h
+  cors:
+    # Exactly one allowed browser origin: the Angular dev server. In Compose it is the web container's origin.
+    allowed-origin: ${CORS_ALLOWED_ORIGIN:http://localhost:4200}
+
 management:
   endpoints:
     web:

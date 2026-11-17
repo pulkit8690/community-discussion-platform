@@ -4,8 +4,8 @@ A Reddit-style discussion platform built as a single monorepo to show backend, f
 Spring Boot 4 + MySQL + Redis + Kafka (Redpanda) + Qdrant on the backend, Angular on the frontend, and
 local semantic search (ONNX embeddings through Spring AI) with a MySQL FULLTEXT fallback.
 
-**Status: Week 1 in progress.** The backend skeleton, Compose `core` profile and CI are in place; the schema,
-auth, posts, comments and votes land checkpoint by checkpoint.
+**Status: Week 1 in progress.** Done: backend skeleton, Compose `core` profile, CI workflow, the Flyway schema and
+authentication (register, login, `/api/me`). Next: posts, comments, votes and the hot feed.
 
 ## Layout
 
@@ -20,11 +20,35 @@ auth, posts, comments and votes land checkpoint by checkpoint.
 
 ```
 docker compose --profile core up -d --wait
+export JWT_SECRET="$(head -c 48 /dev/urandom | base64 | tr -d '\n')"   # required: at least 32 bytes
 cd backend
 ./mvnw spring-boot:run
 ```
 
-Defaults (database `community`, user `community`) are local-dev values; copy `.env.example` to `.env` to change them.
+`JWT_SECRET` has no default on purpose: the app refuses to start without a secret of at least 32 bytes (256 bits,
+the minimum for HS256). Spring Boot does not read `.env`, so export it in the shell that runs the app.
+Database defaults (database `community`, user `community`) are local-dev values; copy `.env.example` to `.env`
+to change the Compose ones. If something already uses port 3306, set `DB_PORT` in `.env` and also
+`export DB_PORT=...` for the app.
+
+## API (so far)
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| POST | `/api/auth/register` | public | email is trimmed and lower-cased; password 8 to 72 UTF-8 bytes; `409` if the email exists (also under concurrent requests) |
+| POST | `/api/auth/login` | public | returns a 24h HS256 bearer token; an unknown email and a wrong password give the identical `401` |
+| GET | `/api/me` | bearer token | id, email, createdAt |
+| GET | `/v3/api-docs` | public | live OpenAPI document (springdoc 3.2.0, no Swagger UI) |
+| GET | `/actuator/health` | public | |
+
+Every error is an RFC 9457 `application/problem+json` body, except a rejected CORS request (the framework answers
+that one with plain text). Only `http://localhost:4200` may call the API from a browser (`CORS_ALLOWED_ORIGIN` overrides it).
+
+## Not built, on purpose
+
+- Refresh tokens, OAuth, email verification, roles
+- **Login rate limiting or lockout.** A password can be guessed at BCrypt speed; a real deployment would add a
+  limiter (per IP and per account) in front of `/api/auth/login`. Not in the 3-week MVP.
 
 ## Test
 
