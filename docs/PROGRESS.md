@@ -13,7 +13,12 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 | S0 | live comments under a deleted post: 409 on vote, hide vote buttons | done | (see git log) | SoftDeleteTest 11, ng test 69; full verify runs with CP12 | server rule was missing: added (VoteService), test, UI hides buttons |
 | 12 | search backend (vector + fulltext fallback, reindex) | done | 61d6d33 | verify 309 (28 new); onnx tests 2 (manual) | |
 | 13 | search UI, seed, images, metrics, k6, CI, README, v1.0 | **done, tag v1.0** | 332a8ce | verify 311, ng test 74, e2e 2 flows | see decisions |
-| P4-1 .. P4-6 | Phase 4 (only after v1.0) | todo | | | |
+| P4-1 | communities: visibility, membership, roles, one authorization predicate (backend) | done | 5868308 | verify 333 (22 new: VisibilityMatrixTest 5, MembershipTest 13, vector private-search 1, schema/security updates) | |
+| P4-2 | edit, save/hide, report, moderator removal (backend) | todo | | | |
+| P4-3 | vote counts, sorting, karma, profile (backend) | todo | | | |
+| P4-4 | frontend A: layout and communities | todo | | | |
+| P4-5 | frontend B: posts, comments, discovery | todo | | | |
+| P4-6 | polish and proof, v1.1 | todo | | | |
 
 ## Decisions I made on my own
 
@@ -56,7 +61,7 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 
 ## Next
 
-v1.0 is tagged. Phase 4: P4-1 (communities with visibility, membership, roles; backend) is next. A work-in-progress stash `p4-1-wip` may exist in the repo (`git stash list`); it is the start of P4-1.
+v1.0 is tagged. Phase 4: P4-1 (communities with visibility, membership, roles; backend) is next. 
 
 ## Hours (inferred from commit timestamps; NOT comparable to working time)
 

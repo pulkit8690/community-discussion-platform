@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Set;
@@ -27,12 +28,14 @@ public class CommunityService {
     private static final String SLUG_UNIQUE_KEY = "uq_communities_slug";
 
     private final CommunityRepository communities;
+    private final CommunityMembers members;
     private final JdbcClient jdbc;
     private final ApplicationEventPublisher events;
     private final Clock clock;
 
-    public CommunityService(CommunityRepository communities, JdbcClient jdbc, ApplicationEventPublisher events, Clock clock) {
+    public CommunityService(CommunityRepository communities, CommunityMembers members, JdbcClient jdbc, ApplicationEventPublisher events, Clock clock) {
         this.communities = communities;
+        this.members = members;
         this.jdbc = jdbc;
         this.events = events;
         this.clock = clock;
@@ -43,12 +46,18 @@ public class CommunityService {
      * the only race-free answer, so concurrent creates of one slug end as one success and the rest 409. A DELETED
      * community still holds its slug (the row is kept), so re-creating it is a 409 too.
      */
-    public Community create(String slug, String name, String description, long ownerId) {
+    @Transactional
+    public Community create(String slug, String name, String description, Visibility visibility, long ownerId) {
         if (RESERVED_SLUGS.contains(slug)) {
             throw new BadInputException("slug", "is reserved");
         }
         try {
-            return communities.save(new Community(slug, name.trim(), blankToNull(description), ownerId, clock.instant()));
+            Instant now = clock.instant();
+            Community created = communities.save(new Community(slug, name.trim(), blankToNull(description), ownerId,
+                    visibility == null ? Visibility.PUBLIC : visibility, now));
+            // the creator is the OWNER, in the same transaction: a community never exists without its owner row
+            members.join(created.getId(), ownerId, MemberRole.OWNER, MemberStatus.ACTIVE, now);
+            return created;
         } catch (DataIntegrityViolationException e) {
             if (isDuplicateSlug(e)) {
                 throw new ConflictException("Slug taken",

@@ -56,6 +56,7 @@ class SoftDeleteTest extends AbstractVoteTest {
         jdbc.sql("DELETE FROM comments WHERE parent_id IS NOT NULL AND post_id IN (" + posts + ")").param("c", communityId).update();
         jdbc.sql("DELETE FROM comments WHERE post_id IN (" + posts + ")").param("c", communityId).update();
         jdbc.sql("DELETE FROM posts WHERE community_id = :c").param("c", communityId).update();
+        jdbc.sql("DELETE FROM community_members WHERE community_id = :c").param("c", communityId).update();
         jdbc.sql("DELETE FROM communities WHERE id = :c").param("c", communityId).update();
         redis.delete(FeedCache.key(communityId));
     }

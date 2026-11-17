@@ -42,6 +42,7 @@ class CommunityLifecycleTest extends AbstractContentTest {
             jdbc.sql("DELETE FROM comments WHERE post_id IN (SELECT id FROM posts WHERE community_id = "
                     + "(SELECT id FROM communities WHERE slug = :s))").param("s", slug).update();
             jdbc.sql("DELETE FROM posts WHERE community_id = (SELECT id FROM communities WHERE slug = :s)").param("s", slug).update();
+            jdbc.sql("DELETE FROM community_members WHERE community_id = (SELECT id FROM communities WHERE slug = :s)").param("s", slug).update();
             jdbc.sql("DELETE FROM communities WHERE slug = :s").param("s", slug).update();
         }
     }

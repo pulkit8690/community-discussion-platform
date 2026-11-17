@@ -34,14 +34,14 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
     // ---- migrations -------------------------------------------------------------------------
 
     @Test
-    void eightMigrationsAreAppliedInOrder() {
+    void nineMigrationsAreAppliedInOrder() {
         MigrationInfo[] applied = flyway.info().applied();
-        assertThat(applied).hasSize(8);
+        assertThat(applied).hasSize(9);
         assertThat(Arrays.stream(applied).map(m -> m.getVersion().getVersion()))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
         assertThat(Arrays.stream(applied).map(MigrationInfo::getDescription))
                 .containsExactly("users", "communities", "seed communities", "posts", "comments", "votes", "outbox",
-                        "usernames soft delete community owner");
+                        "usernames soft delete community owner", "community visibility members");
         assertThat(Arrays.stream(applied).allMatch(m -> m.getState().isApplied())).isTrue();
         assertThat(flyway.info().pending()).isEmpty();
     }
@@ -53,7 +53,7 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
                         WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name""")
                 .query(String.class).list();
         assertThat(tables).containsExactly(
-                "comments", "communities", "flyway_schema_history", "outbox", "posts", "users", "votes");
+                "comments", "communities", "community_members", "flyway_schema_history", "outbox", "posts", "users", "votes");
     }
 
     @Test
@@ -78,6 +78,16 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
                 "PRIMARY unique BTREE (id)",
                 "uq_communities_slug unique BTREE (slug)",
                 "idx_communities_owner non-unique BTREE (owner_id)");
+    }
+
+    @Test
+    void communityMembersIndexesAndTheVisibilityColumn() {
+        assertThat(indexes("community_members")).containsExactlyInAnyOrder(
+                "PRIMARY unique BTREE (community_id,user_id)",
+                "idx_members_user non-unique BTREE (user_id)");
+        assertThat(jdbc.sql("SELECT visibility FROM communities WHERE slug = 'java'").query(String.class).single()).isEqualTo("PUBLIC");
+        assertThat(jdbc.sql("SELECT COLUMN_DEFAULT FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'communities' AND column_name = 'visibility'")
+                .query(String.class).single()).isEqualTo("PUBLIC");
     }
 
     @Test

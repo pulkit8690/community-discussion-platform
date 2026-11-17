@@ -1,6 +1,7 @@
 package com.community.discussion.vote;
 
 import com.community.discussion.common.ConflictException;
+import com.community.discussion.community.CommunityMembers;
 import com.community.discussion.common.ResourceNotFoundException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -30,20 +31,23 @@ import org.springframework.transaction.annotation.Transactional;
 public class VoteService {
 
     private static final String POST_LOCK_SQL = """
-            SELECT p.deleted_at IS NOT NULL AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted
+            SELECT p.deleted_at IS NOT NULL AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted,
+                   c.id AS community_id, c.visibility
             FROM posts p JOIN communities c ON c.id = p.community_id
             WHERE p.id = :id FOR UPDATE OF p""";
 
     private static final String COMMENT_LOCK_SQL = """
             SELECT cm.deleted_at IS NOT NULL AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted,
-                   p.deleted_at IS NOT NULL AS post_deleted
+                   p.deleted_at IS NOT NULL AS post_deleted, c.id AS community_id, c.visibility
             FROM comments cm JOIN posts p ON p.id = cm.post_id JOIN communities c ON c.id = p.community_id
             WHERE cm.id = :id FOR UPDATE OF cm""";
 
     private final JdbcClient jdbc;
+    private final CommunityMembers members;
 
-    public VoteService(JdbcClient jdbc) {
+    public VoteService(JdbcClient jdbc, CommunityMembers members) {
         this.jdbc = jdbc;
+        this.members = members;
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -53,12 +57,21 @@ public class VoteService {
         // 1. lock the target row (also the existence check: no row, no vote). The community row is only READ (FOR UPDATE
         // OF names the one table to lock), so voters of different posts never queue on their community.
         String notFound = type == TargetType.POST ? "Post not found." : "Comment not found.";
+        long[] communityId = new long[1];
+        boolean[] privateCommunity = new boolean[1];
         boolean[] flags = jdbc.sql(type == TargetType.POST ? POST_LOCK_SQL : COMMENT_LOCK_SQL)
                 .param("id", targetId)
-                .query((rs, n) -> new boolean[]{rs.getBoolean("community_deleted"), rs.getBoolean("item_deleted"),
-                        type == TargetType.COMMENT && rs.getBoolean("post_deleted")})
+                .query((rs, n) -> {
+                    communityId[0] = rs.getLong("community_id");
+                    privateCommunity[0] = "PRIVATE".equals(rs.getString("visibility"));
+                    return new boolean[]{rs.getBoolean("community_deleted"), rs.getBoolean("item_deleted"),
+                            type == TargetType.COMMENT && rs.getBoolean("post_deleted")};
+                })
                 .optional()
                 .orElseThrow(() -> new ResourceNotFoundException(notFound));
+        if (privateCommunity[0] && !members.isActive(communityId[0], userId)) {
+            throw new ResourceNotFoundException(notFound); // a private post is invisible to non-members: voting on it is a 404
+        }
         if (flags[0]) {
             throw new ResourceNotFoundException(notFound); // its community was deleted
         }

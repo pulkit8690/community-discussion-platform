@@ -56,14 +56,14 @@ public class SearchService {
         this.meters = meters;
     }
 
-    public SearchResponse search(String query) {
+    public SearchResponse search(String query, Long viewerId) {
         long started = System.nanoTime();
         List<SearchResult> results = null;
         String servedBy = FULLTEXT;
         VectorSearcher vector = vectorSearcher.getIfAvailable();
         if (vector != null) {
             try {
-                List<SearchResult> fromVector = vectorResults(vector, query);
+                List<SearchResult> fromVector = vectorResults(vector, query, viewerId);
                 if (!fromVector.isEmpty()) {
                     results = fromVector;
                     servedBy = VECTOR;
@@ -75,19 +75,19 @@ public class SearchService {
             }
         }
         if (results == null) {
-            results = fulltext(query);
+            results = fulltext(query, viewerId);
         }
         meters.counter("search_served", "path", servedBy).increment();
         log.info("search served by {} with {} result(s) in {} ms", servedBy, results.size(), (System.nanoTime() - started) / 1_000_000);
         return new SearchResponse(results, servedBy);
     }
 
-    private List<SearchResult> vectorResults(VectorSearcher vector, String query) {
+    private List<SearchResult> vectorResults(VectorSearcher vector, String query, Long viewerId) {
         List<VectorHit> hits = vector.search(query, properties.limit() * properties.overFetch());
         if (hits.isEmpty()) {
             return List.of();
         }
-        Map<Long, SearchResult> rows = hydrate(hits.stream().map(VectorHit::postId).distinct().toList());
+        Map<Long, SearchResult> rows = hydrate(hits.stream().map(VectorHit::postId).distinct().toList(), viewerId);
         List<SearchResult> ordered = new ArrayList<>();
         for (VectorHit hit : hits) {
             SearchResult row = rows.get(hit.postId());
@@ -119,18 +119,18 @@ public class SearchService {
         return kept;
     }
 
-    private Map<Long, SearchResult> hydrate(List<Long> ids) {
+    private Map<Long, SearchResult> hydrate(List<Long> ids, Long viewerId) {
         return jdbc.sql(SELECT + "\n" + FROM + "\nWHERE p.id IN (:ids) AND " + PostVisibility.where())
-                .param("ids", ids)
+                .param("ids", ids).param("viewer", PostVisibility.viewerParam(viewerId))
                 .query((rs, n) -> map(rs, 0))
                 .list().stream().collect(Collectors.toMap(SearchResult::id, Function.identity()));
     }
 
-    private List<SearchResult> fulltext(String query) {
+    private List<SearchResult> fulltext(String query, Long viewerId) {
         return jdbc.sql(SELECT + ", MATCH(p.title, p.body) AGAINST (:q IN NATURAL LANGUAGE MODE) AS relevance\n" + FROM
                         + "\nWHERE MATCH(p.title, p.body) AGAINST (:q IN NATURAL LANGUAGE MODE) AND " + PostVisibility.where()
                         + "\nORDER BY relevance DESC, p.id DESC LIMIT :limit")
-                .param("q", query)
+                .param("q", query).param("viewer", PostVisibility.viewerParam(viewerId))
                 .param("limit", properties.limit())
                 .query((rs, n) -> map(rs, rs.getDouble("relevance")))
                 .list();

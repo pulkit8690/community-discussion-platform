@@ -4,6 +4,7 @@ import com.community.discussion.common.ConflictException;
 import com.community.discussion.common.ForbiddenException;
 import com.community.discussion.common.ResourceNotFoundException;
 import com.community.discussion.community.Community;
+import com.community.discussion.community.CommunityAccess;
 import com.community.discussion.community.CommunityRepository;
 import com.community.discussion.post.Post;
 import com.community.discussion.post.PostRepository;
@@ -21,14 +22,16 @@ public class CommentService {
     private final CommentRepository comments;
     private final PostRepository posts;
     private final CommunityRepository communities;
+    private final CommunityAccess access;
     private final JdbcClient jdbc;
     private final Clock clock;
 
-    public CommentService(CommentRepository comments, PostRepository posts, CommunityRepository communities,
+    public CommentService(CommentRepository comments, PostRepository posts, CommunityRepository communities, CommunityAccess access,
                           JdbcClient jdbc, Clock clock) {
         this.comments = comments;
         this.posts = posts;
         this.communities = communities;
+        this.access = access;
         this.jdbc = jdbc;
         this.clock = clock;
     }
@@ -39,7 +42,7 @@ public class CommentService {
      */
     public Comment addComment(long postId, long authorId, String body) {
         Post post = posts.findById(postId).orElseThrow(() -> new ResourceNotFoundException("Post not found."));
-        requireOpenPost(post);
+        requireOpenPost(post, authorId);
         return comments.saveAndFlush(new Comment(postId, null, authorId, body, clock.instant()));
     }
 
@@ -53,7 +56,7 @@ public class CommentService {
         Comment parent = comments.findById(parentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Comment not found."));
         Post post = posts.findById(parent.getPostId()).orElseThrow(() -> new ResourceNotFoundException("Comment not found."));
-        requireOpenPost(post);
+        requireOpenPost(post, authorId);
         if (parent.isDeleted()) {
             throw new ConflictException("Comment deleted", "This comment has been deleted; it can no longer be replied to.");
         }
@@ -77,6 +80,7 @@ public class CommentService {
         if (community.isDeleted()) {
             throw new ResourceNotFoundException("Comment not found.");
         }
+        access.requireReadOrNotFound(community, userId, "Comment not found.");
         if (!comment.getAuthorId().equals(userId)) {
             throw new ForbiddenException("Only the author can delete this comment.");
         }
@@ -87,11 +91,12 @@ public class CommentService {
                 .param("now", LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)).param("id", commentId).update();
     }
 
-    private void requireOpenPost(Post post) {
+    private void requireOpenPost(Post post, long userId) {
         Community community = communities.findById(post.getCommunityId()).orElseThrow();
         if (community.isDeleted()) {
             throw new ResourceNotFoundException("Post not found.");
         }
+        access.requireReadOrNotFound(community, userId, "Post not found."); // a private post is invisible to non-members: 404, not 403
         if (post.isDeleted()) {
             throw new ConflictException("Post deleted", "This post has been deleted; it can no longer be commented on.");
         }

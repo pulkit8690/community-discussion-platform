@@ -231,8 +231,16 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | POST | `/api/auth/register` | public | `email` (trimmed, lower-cased), `username` (3 to 20 of letters, digits, underscore, hyphen; unique ignoring case; shown as `u/username`) and `password` (8 to 72 UTF-8 bytes). `409` if the email or the username is taken, also under concurrent requests |
 | POST | `/api/auth/login` | public | returns a 24h HS256 bearer token; an unknown email and a wrong password give the identical `401` |
 | GET | `/api/me` | token | id, email, username, createdAt |
-| GET | `/api/communities` | public | every community that has not been deleted (seeded and user-created), with `ownerId` and `ownerName` (null for the seeded ones) |
-| POST | `/api/communities` | token | `slug` 3 to 21 of `[a-z0-9_]`, `name` up to 50, `description` up to 500 (optional). The caller becomes the owner. `400` for an invalid or reserved slug (`all`, `popular`, `home`, `new`, `create`, `submit`, `search`, `login`, `register`), `409` for a slug that is taken, race-safe. **A deleted community keeps its slug reserved**, so re-creating it is also a `409` |
+| GET | `/api/communities` | public | every community that has not been deleted (seeded and user-created) with `visibility`, `memberCount` (ACTIVE members, computed on read), `admins` (usernames of the owner and admins), `ownerId`/`ownerName` (null for the seeded ones) and, with a token, `myMembership {role, status}`. **A private community appears by name only** unless the caller is an active member (no description, owner, count or admins) |
+| GET | `/api/communities/{slug}` | public | one community with the same fields as the list, and its full public info **also for a private community** (so a non-member can see what they would join); `404` if unknown or deleted |
+| POST | `/api/communities` | token | `slug` 3 to 21 of `[a-z0-9_]`, `name` up to 50, `description` up to 500 (optional). The caller becomes the owner. `400` for an invalid or reserved slug (`all`, `popular`, `home`, `new`, `create`, `submit`, `search`, `login`, `register`), `409` for a slug that is taken, race-safe. Optional `visibility`: `PUBLIC` (default) or `PRIVATE`, fixed for life; the creator gets the OWNER row in the same transaction. **A deleted community keeps its slug reserved**, so re-creating it is also a `409` |
+| PUT | `/api/communities/{slug}/membership` | token | join: a PUBLIC community makes the caller an ACTIVE MEMBER at once, a PRIVATE one records a PENDING request. Idempotent and race-safe (8 parallel requests make one row). Returns `{role, status}` |
+| DELETE | `/api/communities/{slug}/membership` | token | leave, or cancel a pending request; the OWNER cannot (`409`); nothing to leave is still `204` |
+| GET | `/api/communities/{slug}/join-requests` | owner or admin | pending requests (usernames only) |
+| PUT | `/api/communities/{slug}/join-requests/{username}` | owner or admin | `{"decision": "APPROVE" \| "REJECT"}`; reject deletes the row; `404` if there is no pending request |
+| GET | `/api/communities/{slug}/members` | owner or admin | the ACTIVE members with their roles |
+| DELETE | `/api/communities/{slug}/members/{username}` | owner or admin | the owner may remove anyone except themselves (`409`); an admin only plain MEMBERs (`403` for an admin or the owner) |
+| PUT | `/api/communities/{slug}/members/{username}/role` | owner only | `{"role": "ADMIN" \| "MEMBER"}` for an ACTIVE, non-owner member (`409` for a pending user or the owner, `400` for OWNER) |
 | DELETE | `/api/communities/{slug}` | token | owner only (`403` for anyone else and for the seeded communities, `404` if unknown or already deleted). Soft delete; `204` |
 | DELETE | `/api/posts/{id}` | token | author only (`403` otherwise, `404` if unknown). Soft delete; `204`, and `204` again if repeated |
 | DELETE | `/api/comments/{id}` | token | author only, same codes. Soft delete; the comment stays in the tree |
@@ -252,6 +260,28 @@ The vote body `value` is documented in `/v3/api-docs` as an integer enum (-1, 0,
 Responses identify authors by `authorId` and `authorName` (the username); no response contains an email or any other user field. Every error is an
 RFC 9457 `application/problem+json` body, except a rejected CORS request (the framework answers that one with plain
 text). Only `http://localhost:4200` may call the API from a browser. All times are UTC (`2026-03-01T10:15:30.123Z`).
+
+## Visibility, membership and roles
+
+A community is **PUBLIC** or **PRIVATE** (chosen at creation, never changed). A user has at most one row per community:
+`OWNER`, `ADMIN` or `MEMBER`, and `ACTIVE` or `PENDING` (a join request to a private community). The seeded communities are public and have no owner.
+
+| | PUBLIC | PRIVATE |
+|---|---|---|
+| read the feed, a thread, search results | anyone | **active members only** |
+| post, comment, reply, vote | any logged-in user (joining is not required) | **active members only** |
+| a non-member asks for it by the community slug (feed, create a post) | n/a | `403` problem detail that carries the community's public info (so the UI can offer "Request to join") |
+| a non-member asks by a post or comment id (thread, comment, reply, vote, delete) | n/a | `404`: the API never confirms that a private post exists |
+| a PENDING user, or a member who was removed | behaves as a non-member | behaves as a non-member, including for their own earlier posts |
+
+**One rule, in two forms.** `CommunityAccess` (Java) and `PostVisibility` (SQL) are the only places that decide who may see or write
+post data; every endpoint and query goes through one of them: the feed (the check runs **before** the cache is read, because the cached page of a community is shared by
+everyone), the thread (the same single query, the predicate is in its `JOIN`), comments and replies, votes (checked in the vote transaction right after the
+target row is locked), creating and deleting posts and comments, and search (vector hits are hydrated through the predicate, and the keyword fallback uses it too). The
+visibility matrix test runs every one of those for six kinds of caller (anonymous, logged-in outsider, pending, member, admin, owner) against a private and a public community.
+
+**Who may manage:** owner and admins list and answer join requests and list members; the owner removes anyone except themselves, an admin removes only plain members;
+only the owner changes roles; the owner cannot leave or be removed (delete the community instead). Everything returns usernames, never emails.
 
 ## Soft deletes
 
@@ -520,6 +550,8 @@ the target-row lock or turning the delta into a blind `+1` makes them fail.
 - **Soft delete, in one transaction.** `deleted_at` and the blanked body are set in the same statement as a `post.deleted` outbox row and the cache eviction event. Deleted
   things keep the title, score and thread shape (explicit nulls for author and body), are 409 to vote or comment on, and a deleted community is 404 with its slug reserved.
   One visibility predicate (`PostVisibility`) decides what a reader may see.
+- **One authorization predicate.** Visibility is decided by `CommunityAccess` (Java) and `PostVisibility` (SQL) only, never by a check written inline in an endpoint; a new endpoint
+  that returns post data must call one of them, and the matrix test is where it gets listed. Cost: every read pays one `EXISTS` on the membership primary key for private communities (nothing for public ones).
 - **Target row first, READ_COMMITTED.** The vote locking story above; measured, not assumed.
 - **A model of our own, not Spring AI's transformers class.** Smaller image, identical vectors (see "Search indexing").
 
@@ -569,8 +601,7 @@ of the full stack, all recorded in `docs/PROGRESS.md`.
 - Refresh tokens, OAuth, email verification, roles
 - **Login rate limiting or lockout.** A password can be guessed at BCrypt speed; a real deployment would put a limiter
   (per IP and per account) in front of `/api/auth/login`.
-- **Roles and moderators, private communities, joining and membership** (create and delete of a community is in, with a single
-  owner; everything else about who may do what inside it is Phase 4), moderation, uploads, markdown, notifications
+- **Moderator tools** (reports, removing other people's posts: Phase 4 checkpoint P4-2), invitations, transferring ownership, changing a community's visibility after creation, uploads, markdown, notifications
 - Comment depth past one reply, comment paging beyond the first 200 top-level comments
 - Hybrid search (merging vector and keyword hits, reciprocal rank fusion), a weak-result fallback (no absolute floor separates good from bad, see "Tuning the cut"), OpenAI embeddings (stub profile only)
 - A cloud deployment, Kubernetes, a metrics dashboard (the metrics are plain Actuator endpoints behind a key)

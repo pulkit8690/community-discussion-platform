@@ -5,6 +5,7 @@ import com.community.discussion.auth.InvalidCredentialsException;
 import com.community.discussion.admin.ReindexService;
 import com.community.discussion.auth.UsernameTakenException;
 import com.community.discussion.comment.ReplyNestingException;
+import com.community.discussion.community.PrivateCommunityException;
 import com.community.discussion.vote.InvalidVoteValueException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -97,6 +98,15 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setProperty("indexed", ex.done().indexed());
         problem.setProperty("removed", ex.done().removed());
         problem.setProperty("batches", ex.done().batches());
+        return problem;
+    }
+
+    /** A non-member asked for a private community by its slug: 403, with the community public info so the UI can offer "Request to join". */
+    @ExceptionHandler(PrivateCommunityException.class)
+    ProblemDetail privateCommunity(PrivateCommunityException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+        problem.setTitle("Private community");
+        problem.setProperty("community", ex.community());
         return problem;
     }
 

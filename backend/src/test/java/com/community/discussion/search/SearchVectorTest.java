@@ -142,6 +142,40 @@ class SearchVectorTest extends AbstractIndexingTest {
                 .andExpect(jsonPath("$.results[?(@.id == " + inDoomed + ")]").isEmpty());
     }
 
+    /** The private community's post is in Qdrant like any other; hydration through the visibility predicate decides who gets it. */
+    @Test
+    void aPrivatePostIsNeverReturnedToAnonymousOutsidersOrPendingUsersButIsToActiveMembers() throws Exception {
+        Session owner = registerAndLogin();
+        Session outsider = registerAndLogin();
+        Session pending = registerAndLogin();
+        Session member = registerAndLogin();
+        String slug = "p_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        postAs(owner.token(), "/api/communities", "{\"slug\":\"" + slug + "\",\"name\":\"Closed\",\"visibility\":\"PRIVATE\"}").andExpect(status().isCreated());
+        jdbc.sql("INSERT INTO community_members (community_id, user_id, role, status, created_at) VALUES ((SELECT id FROM communities WHERE slug = :s), :u, 'MEMBER', 'PENDING', UTC_TIMESTAMP(3))")
+                .param("s", slug).param("u", pending.id()).update();
+        jdbc.sql("INSERT INTO community_members (community_id, user_id, role, status, created_at) VALUES ((SELECT id FROM communities WHERE slug = :s), :u, 'MEMBER', 'ACTIVE', UTC_TIMESTAMP(3))")
+                .param("s", slug).param("u", member.id()).update();
+        String q = pinnedQuery();
+        long privatePost = indexedPostAt(owner, slug, "Closed " + token(), 0);
+        long publicPost = indexedPostAt(owner, "java", "Open " + token(), 5);
+
+        for (String token : new String[]{null, outsider.token(), pending.token()}) {
+            var request = get("/api/search").param("q", q);
+            if (token != null) {
+                request.header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+            }
+            mvc.perform(request).andExpect(status().isOk()).andExpect(jsonPath("$.servedBy").value("vector"))
+                    .andExpect(jsonPath("$.results[?(@.id == " + privatePost + ")]").isEmpty())
+                    .andExpect(jsonPath("$.results[?(@.id == " + publicPost + ")]").isNotEmpty());
+        }
+        for (Session reader : new Session[]{member, owner}) {
+            mvc.perform(get("/api/search").param("q", q).header(HttpHeaders.AUTHORIZATION, "Bearer " + reader.token()))
+                    .andExpect(jsonPath("$.results[0].id").value(privatePost)); // the best match, now visible
+        }
+        jdbc.sql("DELETE FROM community_members WHERE community_id = (SELECT id FROM communities WHERE slug = :s)").param("s", slug).update();
+        jdbc.sql("UPDATE communities SET deleted_at = UTC_TIMESTAMP(3) WHERE slug = :s").param("s", slug).update(); // soft-deleted: no cleanup of rows other tests could see
+    }
+
     // ---- the fallback --------------------------------------------------------------------------
 
     @Test

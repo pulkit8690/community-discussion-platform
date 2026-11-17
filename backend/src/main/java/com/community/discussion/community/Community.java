@@ -2,6 +2,8 @@ package com.community.discussion.community;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -39,6 +41,11 @@ public class Community {
     @Column(name = "owner_id")
     private Long ownerId;
 
+    /** Fixed at creation and never updated (the column is not updatable). PUBLIC or PRIVATE. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "visibility", nullable = false, updatable = false)
+    private Visibility visibility = Visibility.PUBLIC;
+
     /** Soft delete. Set by plain SQL; the row (and so the slug) is kept forever. */
     @Column(name = "deleted_at", insertable = false, updatable = false)
     private Instant deletedAt;
@@ -48,7 +55,8 @@ public class Community {
     }
 
     /** A new user-created community; only the insert is ever written through JPA. */
-    public Community(String slug, String name, String description, Long ownerId, Instant createdAt) {
+    public Community(String slug, String name, String description, Long ownerId, Visibility visibility, Instant createdAt) {
+        this.visibility = visibility;
         this.slug = slug;
         this.name = name;
         this.description = description;
@@ -74,6 +82,14 @@ public class Community {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Visibility getVisibility() {
+        return visibility;
+    }
+
+    public boolean isPrivate() {
+        return visibility == Visibility.PRIVATE;
     }
 
     public Long getOwnerId() {

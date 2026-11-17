@@ -9,6 +9,11 @@ public final class CurrentUser {
     private CurrentUser() {
     }
 
+    /** The caller's id, or null for an anonymous request on a public route. */
+    public static Long idOrNull(Jwt jwt) {
+        return jwt == null ? null : id(jwt);
+    }
+
     public static long id(Jwt jwt) {
         try {
             return Long.parseLong(jwt.getSubject());

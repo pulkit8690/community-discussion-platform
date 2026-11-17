@@ -2,6 +2,7 @@ package com.community.discussion.feed;
 
 import com.community.discussion.common.ResourceNotFoundException;
 import com.community.discussion.community.Community;
+import com.community.discussion.community.CommunityAccess;
 import com.community.discussion.community.CommunityRepository;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -48,25 +49,30 @@ public class FeedService {
 
     private final JdbcClient jdbc;
     private final CommunityRepository communities;
+    private final CommunityAccess access;
     private final Clock clock;
     private final FeedCache cache;
     private final Counter cacheHits;
     private final Counter cacheMisses;
 
-    public FeedService(JdbcClient jdbc, CommunityRepository communities, Clock clock, FeedCache cache,
+    public FeedService(JdbcClient jdbc, CommunityRepository communities, CommunityAccess access, Clock clock, FeedCache cache,
                        MeterRegistry meters) {
         this.jdbc = jdbc;
         this.communities = communities;
+        this.access = access;
         this.clock = clock;
         this.cache = cache;
         this.cacheHits = meters.counter("feed_cache_hit");
         this.cacheMisses = meters.counter("feed_cache_miss");
     }
 
-    public FeedResponse feed(String slug, int page, int size) {
+    public FeedResponse feed(String slug, int page, int size, Long viewerId) {
         Community community = communities.findBySlug(slug)
                 .filter(c -> !c.isDeleted()) // a deleted community is 404, checked before any cache read
                 .orElseThrow(() -> new ResourceNotFoundException("Community not found."));
+        // Authorization BEFORE the cache: the cached page of a private community is shared per community, so it must never be
+        // handed to someone who may not read it (a non-member gets a 403 here and never reaches the cache lookup).
+        access.requireReadOrPrivate(community, viewerId);
 
         // Cache-aside, first page at the default size only. Counted per request that is eligible for the cache:
         // a hit, or a miss (including "Redis unavailable", which is read from MySQL like any miss).

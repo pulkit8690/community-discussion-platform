@@ -3,6 +3,7 @@ package com.community.discussion.post;
 import com.community.discussion.common.ForbiddenException;
 import com.community.discussion.common.ResourceNotFoundException;
 import com.community.discussion.community.Community;
+import com.community.discussion.community.CommunityAccess;
 import com.community.discussion.community.CommunityRepository;
 import com.community.discussion.outbox.OutboxWriter;
 import com.community.discussion.outbox.PostCreatedPayload;
@@ -21,15 +22,17 @@ public class PostService {
 
     private final PostRepository posts;
     private final CommunityRepository communities;
+    private final CommunityAccess access;
     private final OutboxWriter outbox;
     private final ApplicationEventPublisher events;
     private final JdbcClient jdbc;
     private final Clock clock;
 
-    public PostService(PostRepository posts, CommunityRepository communities, OutboxWriter outbox,
+    public PostService(PostRepository posts, CommunityRepository communities, CommunityAccess access, OutboxWriter outbox,
                        ApplicationEventPublisher events, JdbcClient jdbc, Clock clock) {
         this.posts = posts;
         this.communities = communities;
+        this.access = access;
         this.outbox = outbox;
         this.events = events;
         this.jdbc = jdbc;
@@ -47,6 +50,7 @@ public class PostService {
         Community community = communities.findBySlug(communitySlug)
                 .filter(c -> !c.isDeleted())
                 .orElseThrow(() -> new ResourceNotFoundException("Community not found."));
+        access.requireReadOrPrivate(community, authorId); // a private community takes posts from its active members only (403 with its public info)
         Instant now = clock.instant();
 
         Post post = posts.saveAndFlush(new Post(community.getId(), authorId, title, body, now));
@@ -72,6 +76,7 @@ public class PostService {
         if (community.isDeleted()) {
             throw new ResourceNotFoundException("Post not found.");
         }
+        access.requireReadOrNotFound(community, userId, "Post not found."); // removed from a private community: its posts are gone for you too
         if (!post.getAuthorId().equals(userId)) {
             throw new ForbiddenException("Only the author can delete this post.");
         }

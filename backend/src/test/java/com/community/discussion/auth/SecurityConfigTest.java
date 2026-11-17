@@ -95,7 +95,7 @@ class SecurityConfigTest extends AbstractAuthTest {
 
     /** Everything that is not explicitly public needs a token, including paths that do not exist (deny by default). */
     @ParameterizedTest
-    @ValueSource(strings = {"/api/me", "/api/nope", "/api/communities/java/posts",
+    @ValueSource(strings = {"/api/me", "/api/nope", "/api/communities/java/posts", "/api/communities/java/members", "/api/communities/java/join-requests",
             "/api/communities/java/feed/extra", "/api/posts/1/comments", "/api/posts/1/vote",
             "/actuator/info", "/actuator/metrics"})
     void everythingElseNeedsAToken(String path) throws Exception {
@@ -112,6 +112,9 @@ class SecurityConfigTest extends AbstractAuthTest {
                 .andExpect(status().isUnauthorized());
         mvc.perform(post("/api/communities").contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
+        mvc.perform(put("/api/communities/java/membership")).andExpect(status().isUnauthorized());
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/communities/java/membership")).andExpect(status().isUnauthorized());
+        mvc.perform(put("/api/communities/java/join-requests/someone").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isUnauthorized());
     }
 
     @Test

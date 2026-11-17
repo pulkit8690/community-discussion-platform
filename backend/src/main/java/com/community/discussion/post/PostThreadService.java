@@ -29,9 +29,9 @@ public class PostThreadService {
             SELECT p.id, p.community_id, p.author_id, u.username AS author_name, p.title, p.body, p.score, p.created_at,
                    p.deleted_at
             FROM posts p
-            JOIN communities c ON c.id = p.community_id AND c.deleted_at IS NULL
+            JOIN communities c ON c.id = p.community_id
             LEFT JOIN users u ON u.id = p.author_id
-            WHERE p.id = :id""";
+            WHERE p.id = :id""" + " AND " + PostVisibility.READABLE_COMMUNITY;
 
     private final JdbcClient jdbc;
     private final ThreadQuery thread;
@@ -44,7 +44,7 @@ public class PostThreadService {
     }
 
     public PostDetailResponse get(long postId, Long userId) {
-        PostResponse post = jdbc.sql(POST_SQL).param("id", postId)
+        PostResponse post = jdbc.sql(POST_SQL).param("id", postId).param("viewer", PostVisibility.viewerParam(userId))
                 .query((rs, n) -> PostResponse.of(rs.getLong("id"), rs.getLong("community_id"), rs.getLong("author_id"),
                         rs.getString("author_name"), rs.getString("title"), rs.getString("body"), rs.getInt("score"),
                         rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),

@@ -22,6 +22,12 @@ public class UserDirectory {
                 .query(String.class).optional().orElse(null);
     }
 
+    /** The id behind a username (usernames are unique ignoring case), or null. */
+    public Long idOf(String username) {
+        return jdbc.sql("SELECT id FROM users WHERE username = :u").param("u", username)
+                .query(Long.class).optional().orElse(null);
+    }
+
     /** Usernames for several users in one query; ids that do not exist are simply absent. */
     public Map<Long, String> usernamesOf(Collection<Long> userIds) {
         Map<Long, String> names = new HashMap<>();

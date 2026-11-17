@@ -172,6 +172,50 @@ info "$(jq -c '{deleted: .post.deleted, title: .post.title, body: .post.body, au
 call POST "/api/posts/$POST_ID/comments" "$TOKEN" '{"body":"too late"}'
 expect_status "commenting on a deleted post" 409
 
+step "15. A private community: only members read it; a join request is approved by the owner"
+PRIV_SLUG="demo_priv_$RANDOM$RANDOM"
+call POST /api/communities "$TOKEN" "$(jq -nc --arg s "$PRIV_SLUG" '{slug:$s,name:"Private demo",description:"Members only",visibility:"PRIVATE"}')"
+expect_status "create a PRIVATE community" 201
+expect_eq "visibility" "$(jq -r .visibility <<<"$BODY")" "PRIVATE"
+expect_eq "creator is the owner" "$(jq -r .myMembership.role <<<"$BODY")" "OWNER"
+call POST "/api/communities/$PRIV_SLUG/posts" "$TOKEN" '{"title":"Secret plans","body":"for members only"}'
+expect_status "owner posts in it" 201
+PRIV_POST_ID="$(jq -r .id <<<"$BODY")"
+
+EMAIL2="demo2-$RANDOM$RANDOM@example.com"; USERNAME2="demo2_$RANDOM$RANDOM"
+call POST /api/auth/register "" "$(jq -nc --arg e "$EMAIL2" --arg u "$USERNAME2" --arg p "$PASSWORD" '{email:$e,username:$u,password:$p}')"
+expect_status "register a second user" 201
+call POST /api/auth/login "" "$(jq -nc --arg e "$EMAIL2" --arg p "$PASSWORD" '{email:$e,password:$p}')"
+TOKEN2="$(jq -r .accessToken <<<"$BODY")"
+
+call GET "/api/communities/$PRIV_SLUG/feed" "$TOKEN2"
+expect_status "a non-member reads the feed" 403
+expect_eq "the 403 carries the public info" "$(jq -r .community.name <<<"$BODY")" "Private demo"
+call GET "/api/posts/$PRIV_POST_ID" "$TOKEN2"
+expect_status "a non-member opens the thread (404: the API does not confirm it exists)" 404
+call GET "/api/search?q=Secret%20plans" "$TOKEN2"
+expect_eq "search does not return the private post to a non-member" "$(jq '[.results[] | select(.title == "Secret plans")] | length' <<<"$BODY")" "0"
+
+call PUT "/api/communities/$PRIV_SLUG/membership" "$TOKEN2"
+expect_status "ask to join" 200
+expect_eq "membership status" "$(jq -r .status <<<"$BODY")" "PENDING"
+call GET "/api/communities/$PRIV_SLUG/join-requests" "$TOKEN2"
+expect_status "a pending user cannot list requests" 403
+call GET "/api/communities/$PRIV_SLUG/join-requests" "$TOKEN"
+expect_status "the owner lists requests" 200
+expect_eq "the request is from the second user" "$(jq -r '.[0].username' <<<"$BODY")" "$USERNAME2"
+call PUT "/api/communities/$PRIV_SLUG/join-requests/$USERNAME2" "$TOKEN" '{"decision":"APPROVE"}'
+expect_status "the owner approves" 204
+call GET "/api/communities/$PRIV_SLUG/feed" "$TOKEN2"
+expect_status "the new member reads the feed" 200
+expect_eq "and sees the post" "$(jq -r '.items[0].title' <<<"$BODY")" "Secret plans"
+call DELETE "/api/communities/$PRIV_SLUG/members/$USERNAME2" "$TOKEN"
+expect_status "the owner removes the member" 204
+call GET "/api/communities/$PRIV_SLUG/feed" "$TOKEN2"
+expect_status "the removed member is locked out again" 403
+call DELETE "/api/communities/$PRIV_SLUG" "$TOKEN"
+expect_status "the owner deletes the community" 204
+
 printf '\n'
 if [ "$FAILURES" -eq 0 ]; then
   echo "DEMO PASSED: every expectation held."
