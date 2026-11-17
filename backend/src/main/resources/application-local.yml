@@ -1,0 +1,5 @@
+# Profile "local": the ONNX all-MiniLM-L6-v2 model running in this JVM (384 dimensions). See LocalEmbeddingConfig.
+search:
+  qdrant:
+    collection: posts_local_384
+    dimensions: 384

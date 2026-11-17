@@ -1,0 +1,6 @@
+# Profile "openai": STUB. Only the settings exist (1536 dimensions, its own collection); there is no OpenAI embedding bean yet.
+# Switching profiles never reuses vectors: the collection name differs, and a reindex fills the new one.
+search:
+  qdrant:
+    collection: posts_openai_1536
+    dimensions: 1536

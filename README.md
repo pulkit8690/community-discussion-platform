@@ -2,9 +2,9 @@
 
 A Reddit-style discussion platform in one monorepo: communities, posts, two-level comments, votes and a hot-ranked feed.
 Backend: Spring Boot 4.1 (Java 21), MySQL 8.4, Flyway, Spring Security 7 with stateless JWT; Redis, Redpanda and Qdrant are
-in Compose for the next weeks. Planned: semantic search with a MySQL
+in Compose for the next weeks. Planned: the semantic search endpoint and screen with a MySQL
 FULLTEXT fallback (Week 3).
-Everything below is what exists **today (Week 2, checkpoint 10: the Angular app can read, post, comment, reply and vote)**; anything not built yet is marked *planned*.
+Everything below is what exists **today (Week 3, checkpoint 11: posts are published from the outbox and indexed into Qdrant; there is no search endpoint yet)**; anything not built yet is marked *planned*.
 
 ## Run it
 
@@ -133,10 +133,11 @@ app would still use 3306; exporting the variable is the one method that covers b
 ### Tests
 
 ```bash
-cd backend && ./mvnw verify          # about 2 minutes once Maven is downloaded; Docker must be running
+cd backend && ./mvnw verify          # about 3.5 minutes once Maven is downloaded; Docker must be running
+cd backend && ./mvnw test -Ponnx     # one extra test that loads the REAL embedding model (needs the model files; not in verify)
 ```
 
-The tests start their own MySQL 8.4 and Redis 7.4 containers (Testcontainers); the MySQL one has a server time zone that is
+The tests start their own MySQL 8.4 and Redis 7.4 containers, and, for the indexing tests, Redpanda and Qdrant (Testcontainers); the MySQL one has a server time zone that is
 deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose containers. On a 4 GB WSL2 limit this fits.
 
 ## Layout
@@ -187,18 +188,18 @@ text). Only `http://localhost:4200` may call the API from a browser. All times a
         v
       MySQL 8.4  [built]
         |
-        |  outbox publisher (SKIP LOCKED)        [planned, Week 3]
+        |  outbox publisher (SKIP LOCKED)        [built, off unless search.indexing.enabled=true]
         v
-   Redpanda topic post.created                   [planned, Week 3]
+   Redpanda topic post.created                   [built]  (+ post.created.dlq for poison records)
         |
         v
-   embedding consumer (ONNX, Spring AI) --> Qdrant      [planned, Week 3]
+   embedding consumer (ONNX, Spring AI) --> Qdrant      [built, same switch]
         |
-   search: Qdrant top-K, or MySQL FULLTEXT when the vector path fails   [planned, Week 3]
+   search: Qdrant top-K, or MySQL FULLTEXT when the vector path fails   [planned, next checkpoint]
 ```
 
-Today the outbox rows are written and stay unpublished; nothing reads them yet. A post is visible in the feed and
-thread the moment its transaction commits.
+A post is visible in the feed and thread the moment its transaction commits. With indexing switched on, the outbox row is
+published and the post is indexed within a second or two (see "Search indexing"); with it off (the default) the rows just wait.
 
 ## The hot feed
 
@@ -238,6 +239,54 @@ size, and every page pays it, because the rank is computed and cannot use an ind
 realistic case, is 9 ms inside the 200 ms p95 target, which is marginal, not comfortable. The first fixes, in order, are a
 cache of page 1 (built, see "Feed cache": it protects the worst case, but a miss still pays about 190 ms) and then a materialized hot
 value or a Redis sorted set per community.
+
+## Search indexing (Redpanda, Qdrant, local embeddings)
+
+**Off by default.** Without `search.indexing.enabled=true` the API behaves exactly as before and needs only MySQL and Redis:
+no Kafka, no Qdrant and no model are touched (a test asserts none of those beans exist).
+
+To turn it on locally:
+
+```bash
+docker compose --profile full up -d --wait      # adds Qdrant (gRPC 6334) and Redpanda (Kafka API on localhost:19092)
+scripts/fetch-model.sh                          # one-off: downloads and SHA-256-verifies all-MiniLM-L6-v2 into ./models
+cd backend
+SEARCH_INDEXING_ENABLED=true SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
+```
+
+(`MODEL_DIR` changes where the model is read from; `KAFKA_BOOTSTRAP_SERVERS`, `QDRANT_HOST` and `QDRANT_GRPC_PORT` move the two
+servers. See `.env.example`. The first embedding also downloads the tokenizer's native library into `~/.djl.ai`, about 250 MB, once.)
+
+How a post gets indexed:
+
+1. **Outbox publisher** (`OutboxPublisher`, every 1 s after the previous run ends). One transaction per batch of up to 100:
+   `SELECT ... WHERE published = false ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED`, send each row to topic `post.created`
+   (key = post id, value = the stored JSON) with `acks=all` and an idempotent producer, wait for the acknowledgements (5 s at
+   most), and mark **only the acknowledged rows** published. The rest stay and retry on the next tick. The transaction stays
+   open while the batch is in flight (accepted; the batch is small). Published rows older than 7 days are deleted daily.
+   The gauge `outbox_pending_count` exists in the metrics registry; it is not exposed over HTTP yet.
+2. **Consumer** (`@KafkaListener`, group `embedding-indexer`): embeds title + body with the Spring AI `EmbeddingModel` and upserts
+   a point into the Qdrant collection `posts_local_384` (384 dimensions, cosine; created on first use). The point id is
+   `UUID.nameUUIDFromBytes("post:" + postId)` and the payload is `{postId}`, so a redelivered event is an upsert of the same point.
+3. **Two kinds of failure, kept apart.** A record that is not a valid post event (bad bytes, or JSON without a title) is
+   **poison**: it is published to `post.created.dlq` with its original bytes and the next record carries on. Everything else is
+   **transient** (the model or Qdrant is unavailable): the record is retried with exponential backoff (50 ms doubling, capped)
+   **forever** and is never dead-lettered, because the backoff has no maximum number of attempts.
+4. **Breaker and pause.** The embedding call runs through a Resilience4j circuit breaker `embedding-indexer` (2 s time limit, opens
+   on repeated failures, moves to HALF_OPEN by itself after its wait time). While it is OPEN, or while Qdrant is unreachable, the
+   listener container is **paused** instead of sleeping: it keeps polling (no rebalance) but receives nothing and commits nothing.
+   It resumes when the breaker goes HALF_OPEN, and, for Qdrant, from a health probe every 10 s. A restart replays from the last commit.
+
+`scripts/fetch-model.sh` pins the model's SHA-256 (it verifies the download and keeps a file only if the checksum matches).
+`LocalEmbeddingConfig` (profile `local`) builds the ONNX model by hand. A profile `openai` exists only as a stub: its settings file
+says 1536 dimensions and collection `posts_openai_1536`, and there is no OpenAI bean yet.
+
+**Resource check** (the `full` stack on an 8 GB Windows laptop, WSL2 capped at 4 GB, measured with `docker stats`): MySQL 439 MiB,
+Redpanda 104 MiB (`--smp 1 --memory 512M`), Qdrant 18 MiB, Redis 3 MiB: **564 MiB for all containers** against the 4 GB cap, idle or
+during a burst. The API JVM (`-Xmx768m`, ONNX loaded) peaked at a 481 MB working set. A burst of 100 posts through the API was
+published, embedded and upserted in about 6 to 9 seconds (about 13 ms per embedding on 2 cores). The real constraint is the host,
+not WSL: with the IDE, a browser and Docker open, Windows had only 50 to 800 MB free and was trimming the API's working set to
+under 50 MB while it kept working.
 
 ## Feed cache (Redis)
 
@@ -313,6 +362,7 @@ the target-row lock or turning the delta into a blind `+1` makes them fail.
   (per IP and per account) in front of `/api/auth/login`.
 - Community creation (communities are seeded by a migration), moderation, uploads, markdown, notifications
 - Comment depth past one reply, comment paging beyond the first 200 top-level comments
+- The search endpoint, the search screen and the FULLTEXT fallback (next checkpoint); a reindex endpoint; OpenAI embeddings (stub profile only)
 - Cursor pagination, a stored hot score, cache invalidation on votes, caching of any page other than page 0 at size 20
 - Editing or deleting posts and comments
 
@@ -342,6 +392,6 @@ Found while building this, each confirmed by a jar, a compiler error or a test:
 
 ## Pinned versions
 
-Angular 22.2 (TypeScript 6.0, Vitest 5, RxJS 7.8, Node 24.15+), Spring Boot 4.1.2, Spring Security 7.1.2, Hibernate 7.4.13, Lettuce 7.5.2 (via `spring-boot-starter-data-redis`), Spring AI 2.0.2 (Week 3), springdoc 3.2.0, Resilience4j 2.4.0
-(core modules only, Week 3), Testcontainers 2.0.5, Spring Kafka 4.1.2 (Week 3), Flyway 12.4.0, Connector/J 9.7.0, MySQL 8.4,
-Redis 7.4, Qdrant v1.18.3 (Week 3), Redpanda v26.2.7 (Week 3).
+Angular 22.2 (TypeScript 6.0, Vitest 5, RxJS 7.8, Node 24.15+), Spring Boot 4.1.2, Spring Security 7.1.2, Hibernate 7.4.13, Lettuce 7.5.2 (via `spring-boot-starter-data-redis`), Spring AI 2.0.2 (`spring-ai-transformers`, core module only), springdoc 3.2.0, Resilience4j 2.4.0
+(core modules only), Testcontainers 2.0.5, Spring Kafka 4.1.2, Qdrant Java client 1.18.0, Flyway 12.4.0, Connector/J 9.7.0, MySQL 8.4,
+Redis 7.4, Qdrant server v1.18.3, Redpanda v26.2.7.

@@ -22,7 +22,27 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- The Boot 4 line (2.8.x is Boot 3); verified in Week 0 -->
         <springdoc.version>3.2.0</springdoc.version>
+        <!-- Week 3 (indexing): versions verified in the Week 0 spikes and on Maven Central -->
+        <spring-ai.version>2.0.2</spring-ai.version>
+        <resilience4j.version>2.4.0</resilience4j.version>
+        <!-- the Qdrant Java client that Spring AI 2.0.2 itself ships; the server image is pinned to v1.18.3 to match -->
+        <qdrant-client.version>1.18.0</qdrant-client.version>
+        <!-- tests tagged "onnx" load the real embedding model and are excluded from the default verify; see the onnx profile -->
+        <test.excludedGroups>onnx</test.excludedGroups>
+        <test.groups></test.groups>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -60,6 +80,32 @@
             <groupId>org.springdoc</groupId>
             <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
             <version>${springdoc.version}</version>
+        </dependency>
+        <!-- Indexing pipeline (Week 3). Everything that uses these is conditional on search.indexing.enabled=true -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-kafka</artifactId>
+        </dependency>
+        <!-- The core module, NOT the starter: no auto-configuration, the model bean is built by hand under the local profile -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-transformers</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.qdrant</groupId>
+            <artifactId>client</artifactId>
+            <version>${qdrant-client.version}</version>
+        </dependency>
+        <!-- Resilience4j core modules only: there is no Spring starter for Boot 4 -->
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-circuitbreaker</artifactId>
+            <version>${resilience4j.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-timelimiter</artifactId>
+            <version>${resilience4j.version}</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -101,7 +147,28 @@
             <artifactId>testcontainers-junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-redpanda</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-qdrant</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
+
+    <profiles>
+        <!-- ./mvnw test -Ponnx : runs ONLY the tests tagged "onnx" (they load the real model from MODEL_DIR) -->
+        <profile>
+            <id>onnx</id>
+            <properties>
+                <test.excludedGroups>none</test.excludedGroups>
+                <test.groups>onnx</test.groups>
+            </properties>
+        </profile>
+    </profiles>
 
     <build>
         <plugins>
@@ -118,6 +185,9 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <argLine>-Duser.timezone=UTC</argLine>
+                    <!-- sequential on purpose: one JVM, one test at a time (the suite shares containers and 8 GB of RAM) -->
+                    <excludedGroups>${test.excludedGroups}</excludedGroups>
+                    <groups>${test.groups}</groups>
                 </configuration>
             </plugin>
         </plugins>

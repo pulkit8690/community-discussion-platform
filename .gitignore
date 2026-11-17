@@ -20,3 +20,6 @@ Thumbs.db
 
 # Model files are downloaded at image build time, never committed
 *.onnx
+
+# Embedding model files (fetch with scripts/fetch-model.sh)
+models/

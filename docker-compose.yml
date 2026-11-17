@@ -45,7 +45,10 @@ services:
       timeout: 3s
       retries: 10
 
-  # --- full profile: definitions only until Week 3 (not yet started through Compose) ---
+  # --- full profile: Qdrant + Redpanda for the indexing pipeline ---
+  # The API itself still runs from your shell (an api image comes later). To feed these two, start it with
+  #   SEARCH_INDEXING_ENABLED=true SPRING_PROFILES_ACTIVE=local
+  # (and the model files from scripts/fetch-model.sh). Without the flag the API ignores them entirely.
 
   qdrant:
     # Pinned to the client's 1.18 line (Spring AI 2.0.2 ships client 1.18.0; 1.20.2 warns).

@@ -18,6 +18,31 @@ spring:
       # Redis is not used as a repository store; without this Spring Data logs an INFO line per JPA repository.
       repositories:
         enabled: false
+  kafka:
+    # Only used when search.indexing.enabled=true; the compose full profile's Redpanda listens here.
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:19092}
+    consumer:
+      group-id: embedding-indexer
+      auto-offset-reset: earliest
+      enable-auto-commit: false # the listener container commits, after a record is handled
+      key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        # bad bytes become a DeserializationException (dead letter) instead of an endless poll loop
+        spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
+        spring.deserializer.value.delegate.class: com.community.discussion.indexing.PostCreatedDeserializer
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        # bounded waits: a dead broker must cost the publisher seconds, not minutes
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+        max.block.ms: 3000
+    listener:
+      ack-mode: record
   jpa:
     open-in-view: false
     hibernate:
@@ -29,6 +54,21 @@ spring:
           time_zone: UTC
   flyway:
     enabled: true
+
+# Semantic search indexing (Week 3). OFF unless search.indexing.enabled=true: the core profile (MySQL and Redis only)
+# starts without Kafka, Qdrant or an embedding model. To turn it on locally:
+#   SEARCH_INDEXING_ENABLED=true SPRING_PROFILES_ACTIVE=local   (needs `docker compose --profile full up` and the model files)
+search:
+  indexing:
+    enabled: ${SEARCH_INDEXING_ENABLED:false}
+  qdrant:
+    host: ${QDRANT_HOST:localhost}
+    port: ${QDRANT_GRPC_PORT:6334} # gRPC, not the REST port 6333
+    # one collection per embedding profile: vectors from different models are not comparable
+    collection: posts_local_384
+    dimensions: 384
+  embedding:
+    model-dir: ${MODEL_DIR:./models}
 
 app:
   jwt:
