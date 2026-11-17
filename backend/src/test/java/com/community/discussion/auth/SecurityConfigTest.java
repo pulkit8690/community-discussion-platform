@@ -85,7 +85,7 @@ class SecurityConfigTest extends AbstractAuthTest {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UP"));
     }
 
-    /** The public GET matchers are in place: those paths are not 401/403 (they are 404 until the endpoints exist). */
+    /** The public GET matchers are in place: those paths are not 401/403 (a missing resource is a 404). */
     @ParameterizedTest
     @ValueSource(strings = {"/api/communities", "/api/communities/java/feed", "/api/posts/1", "/api/search"})
     void publicGetPathsAreNotBlockedBySecurity(String path) throws Exception {

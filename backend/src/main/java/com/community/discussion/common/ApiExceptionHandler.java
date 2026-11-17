@@ -2,6 +2,7 @@ package com.community.discussion.common;
 
 import com.community.discussion.auth.EmailAlreadyRegisteredException;
 import com.community.discussion.auth.InvalidCredentialsException;
+import com.community.discussion.comment.ReplyNestingException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -47,6 +48,20 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail emailAlreadyRegistered(EmailAlreadyRegisteredException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
         problem.setTitle("Email already registered");
+        return problem;
+    }
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    ProblemDetail notFound(ResourceNotFoundException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+        problem.setTitle("Not found");
+        return problem;
+    }
+
+    @ExceptionHandler(ReplyNestingException.class)
+    ProblemDetail replyNesting(ReplyNestingException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Replies cannot be nested");
         return problem;
     }
 

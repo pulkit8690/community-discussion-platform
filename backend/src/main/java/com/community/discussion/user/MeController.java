@@ -1,5 +1,6 @@
 package com.community.discussion.user;
 
+import com.community.discussion.auth.CurrentUser;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -19,17 +20,9 @@ public class MeController {
 
     @GetMapping
     public MeResponse me(@AuthenticationPrincipal Jwt jwt) {
-        return users.findById(userId(jwt))
+        return users.findById(CurrentUser.id(jwt))
                 .map(MeResponse::from)
                 // a validly signed token for a user that no longer exists is just not authenticated
                 .orElseThrow(() -> new BadCredentialsException("Unknown user"));
-    }
-
-    private static long userId(Jwt jwt) {
-        try {
-            return Long.parseLong(jwt.getSubject());
-        } catch (NumberFormatException e) {
-            throw new BadCredentialsException("Malformed subject");
-        }
     }
 }

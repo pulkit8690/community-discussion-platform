@@ -4,8 +4,9 @@ A Reddit-style discussion platform built as a single monorepo to show backend, f
 Spring Boot 4 + MySQL + Redis + Kafka (Redpanda) + Qdrant on the backend, Angular on the frontend, and
 local semantic search (ONNX embeddings through Spring AI) with a MySQL FULLTEXT fallback.
 
-**Status: Week 1 in progress.** Done: backend skeleton, Compose `core` profile, CI workflow, the Flyway schema and
-authentication (register, login, `/api/me`). Next: posts, comments, votes and the hot feed.
+**Status: Week 1 in progress.** Done: backend skeleton, Compose `core` profile, CI workflow, the Flyway schema,
+authentication (register, login, `/api/me`), communities, posts, two-level comments and the transactional outbox row.
+Next: votes and the hot feed.
 
 ## Layout
 
@@ -38,8 +39,16 @@ to change the Compose ones. If something already uses port 3306, set `DB_PORT` i
 | POST | `/api/auth/register` | public | email is trimmed and lower-cased; password 8 to 72 UTF-8 bytes; `409` if the email exists (also under concurrent requests) |
 | POST | `/api/auth/login` | public | returns a 24h HS256 bearer token; an unknown email and a wrong password give the identical `401` |
 | GET | `/api/me` | bearer token | id, email, createdAt |
-| GET | `/v3/api-docs` | public | live OpenAPI document (springdoc 3.2.0, no Swagger UI) |
+| GET | `/api/communities` | public | the seeded communities (no create endpoint) |
+| POST | `/api/communities/{slug}/posts` | bearer token | title 1 to 300 characters, body 1 to 10,000; the author is the token's user, never the request body; `404` for an unknown slug. Inserts the post and one `post.created` outbox row in one transaction |
+| GET | `/api/posts/{id}` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. **At most 200 top-level comments are returned** (best first); replies are returned for those only, and there is no paging yet |
+| POST | `/api/posts/{id}/comments` | bearer token | body 1 to 10,000 characters; `404` if the post does not exist |
+| POST | `/api/comments/{id}/replies` | bearer token | `404` if the comment does not exist; `400` if it is itself a reply (two levels only); the reply's post comes from its parent |
+| GET | `/v3/api-docs` | public | live OpenAPI document (springdoc 3.2.0) |
+| GET | `/swagger-ui.html` | public | Swagger UI; use "Authorize" with the token from `/api/auth/login` |
 | GET | `/actuator/health` | public | |
+
+Responses identify authors by `authorId` only; no response contains an email or any other user field.
 
 Every error is an RFC 9457 `application/problem+json` body, except a rejected CORS request (the framework answers
 that one with plain text). Only `http://localhost:4200` may call the API from a browser (`CORS_ALLOWED_ORIGIN` overrides it).

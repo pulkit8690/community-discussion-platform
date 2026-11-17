@@ -41,7 +41,8 @@ class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/communities", "/api/communities/*/feed",
                                 "/api/posts/*", "/api/search").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**",
-                                "/v3/api-docs", "/v3/api-docs/**").permitAll()
+                                "/v3/api-docs", "/v3/api-docs/**",
+                                "/swagger-ui.html", "/swagger-ui/**").permitAll()
                         .anyRequest().authenticated())
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(problemHandlers)
