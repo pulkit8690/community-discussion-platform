@@ -22,8 +22,8 @@ bash scripts/seed.sh                                                  # about 90
 ```
 
 Open <http://localhost:8081>. Windows cmd: `set JWT_SECRET=<32+ characters>` instead of the export. The first `--build` takes
-several minutes (Maven dependencies, the Angular build, the 90 MB model with its SHA-256 check); the stack then starts in about
-75 seconds. Stop with `docker compose --profile full down` (add `-v` to forget the data).
+about 7 minutes on a normal connection (a cold clone measured 401 s: Maven dependencies, the Angular build, the 90 MB model with its SHA-256 check); the stack then starts in about
+85 seconds. **If port 3306 is taken** (a local MySQL is the usual cause), `export DB_PORT=3307` first (same shell, see "If port 3306 is taken"). Stop with `docker compose --profile full down` (add `-v` to forget the data).
 
 Then try: search **how do I cache a feed** (a post that never uses those words comes up), stop Qdrant with
 `docker pause <project>-qdrant-1` and search again (the badge turns to *keyword fallback*), and see

@@ -12,7 +12,7 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 | 10b | frontend for 10a | done | 67dcb24 | verify 281, ng test 69 | |
 | S0 | live comments under a deleted post: 409 on vote, hide vote buttons | done | (see git log) | SoftDeleteTest 11, ng test 69; full verify runs with CP12 | server rule was missing: added (VoteService), test, UI hides buttons |
 | 12 | search backend (vector + fulltext fallback, reindex) | done | 61d6d33 | verify 309 (28 new); onnx tests 2 (manual) | |
-| 13 | search UI, seed, images, metrics, k6, CI, README, v1.0 | in progress (gate pending) | 332a8ce | verify 311, ng test 74, e2e 2 flows | see decisions |
+| 13 | search UI, seed, images, metrics, k6, CI, README, v1.0 | **done, tag v1.0** | 332a8ce | verify 311, ng test 74, e2e 2 flows | see decisions |
 | P4-1 .. P4-6 | Phase 4 (only after v1.0) | todo | | | |
 
 ## Decisions I made on my own
@@ -47,11 +47,16 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 
 ## Measured numbers
 
+- **v1.0 clean-clone gate** (fresh clone of origin/main at 34088de in a new temp directory, project `cdp-clean`, DB on 3307 because a local MySQL owns 3306): COLD `docker compose build --no-cache` of both images **401 s**; `up --wait` to all six services healthy **84 s**; idle memory api 611 / mysql 230 / redpanda 153 / qdrant 25 / redis 12 / web 5 MiB (about 1.0 GiB); `scripts/seed.sh` 88 posts + 37 comments, 88 points in Qdrant; `scripts/demo.sh` PASSED; the search demo: *how do I cache a feed* vector, paraphrase fixture in the top 4; Qdrant paused: `servedBy fulltext` with 10 results; unpaused: `vector` again after 2 s; `scripts/reindex.sh`: `{"indexed":88,"removed":1,"batches":1}`; metrics need the key (401 without); both e2e flows PASSED (including the Qdrant stop in the browser); torn down with `down -v`, temp clone removed. **GATE PASSED.**
+- **Final v1.0 checks:** `./mvnw verify` 311 tests, 0 failures (4m42s); `ng test` 74 passed; `ng build` ok (285 kB initial); onnx-tagged tests 3 (manual).
+- **k6 against the container stack** (seeded, 30 s each): feed hit 50 rps p50 8.4 / p95 39.4 ms; feed uncached 20 rps 6.1 / 10.4 ms; thread 50 rps 4.8 / 9.1 ms; search 5 rps 17.9 / 42.3 ms; all PASS (targets 200 ms, search 2 s). Pushed: search 20 rps p95 42 ms, feed hits 200 rps p95 28 ms, uncached feed 100 rps p95 25 ms with one 1.27 s outlier. Memory under load: api 631, mysql 245, redpanda 154, qdrant 41, redis 11, web 6 MiB (about 1.1 GiB of the 4 GiB WSL cap).
+- **Images:** api 704 MB on disk (483 MB compressed in `docker image inspect`), web 64 MB; first API image (Spring AI transformers class) was 1.8 GB.
+
 - Real ONNX MiniLM, five paraphrase queries (`./mvnw test -Ponnx -Dtest=OnnxSearchQualityTest`): the expected post ranked first 5 of 5. top / second similarity: cache 0.327 / 0.147, breaker 0.497 / 0.136, pizza-dough 0.228 / 0.110, slow-sql 0.579 / 0.136, similar-docs 0.328 / 0.044. Model load + five posts + five queries: 0.73 s warm.
 
 ## Next
 
-CP13 step 1 (seed, tune the cut), then UI, images, metrics, k6, CI, README, gate, tag v1.0.
+v1.0 is tagged. Phase 4: P4-1 (communities with visibility, membership, roles; backend) is next. A work-in-progress stash `p4-1-wip` may exist in the repo (`git stash list`); it is the start of P4-1.
 
 ## Hours (inferred from commit timestamps; NOT comparable to working time)
 
