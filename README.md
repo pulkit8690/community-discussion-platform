@@ -2,9 +2,9 @@
 
 A Reddit-style discussion platform in one monorepo: communities, posts, two-level comments, votes and a hot-ranked feed.
 Backend: Spring Boot 4.1 (Java 21), MySQL 8.4, Flyway, Spring Security 7 with stateless JWT; Redis, Redpanda and Qdrant are
-in Compose for the next weeks. Planned: Angular UI (Week 2), feed caching (Week 2), semantic search with a MySQL
+in Compose for the next weeks. Planned: Angular UI (Week 2), semantic search with a MySQL
 FULLTEXT fallback (Week 3).
-Everything below is what exists **today (end of Week 1)**; anything not built yet is marked *planned*.
+Everything below is what exists **today (Week 2, checkpoint 8: the Redis feed cache and `myVote`)**; anything not built yet is marked *planned*.
 
 ## Run it
 
@@ -54,7 +54,8 @@ Swagger UI: <http://localhost:8080/swagger-ui.html> (use "Authorize" with the to
 |---|---|---|---|
 | `JWT_SECRET` | **yes** | none | at least 32 bytes (256 bits, the HS256 minimum). The app refuses to start without it, on purpose |
 | `DB_PORT` | no | `3306` | host port of MySQL. Read by **both** Compose and the app, so just export it once (below) |
-| `REDIS_PORT` | no | `6379` | host port of Redis (Compose only; the app does not use Redis yet) |
+| `REDIS_PORT` | no | `6379` | host port of Redis. Read by **both** Compose and the app (the feed cache), like `DB_PORT` |
+| `REDIS_HOST` | no | `localhost` | where the app finds Redis |
 | `DB_USERNAME`, `DB_PASSWORD` | no | `community` | local-dev values, same defaults in Compose and the app |
 | `CORS_ALLOWED_ORIGIN` | no | `http://localhost:4200` | the one browser origin allowed to call the API |
 | `BASE_URL` | no | `http://localhost:8080` | used by `scripts/demo.sh` only |
@@ -76,11 +77,11 @@ app would still use 3306; exporting the variable is the one method that covers b
 ### Tests
 
 ```bash
-cd backend && ./mvnw verify          # 201 tests, about 2 minutes once Maven is downloaded; Docker must be running
+cd backend && ./mvnw verify          # about 2 minutes once Maven is downloaded; Docker must be running
 ```
 
-The tests start their own MySQL 8.4 container (Testcontainers), whose server time zone is deliberately `+05:30`, so a
-UTC bug cannot hide. They do not touch the Compose database. On a 4 GB WSL2 limit this fits.
+The tests start their own MySQL 8.4 and Redis 7.4 containers (Testcontainers); the MySQL one has a server time zone that is
+deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose containers. On a 4 GB WSL2 limit this fits.
 
 ## Layout
 
@@ -102,8 +103,8 @@ UTC bug cannot hide. They do not touch the Compose database. On a 4 GB WSL2 limi
 | GET | `/api/me` | token | id, email, createdAt |
 | GET | `/api/communities` | public | the seeded communities (there is no create endpoint) |
 | POST | `/api/communities/{slug}/posts` | token | title 1 to 300 characters, body 1 to 10,000; the author is the token's user, never the request body; `404` for an unknown slug. Inserts the post and one `post.created` outbox row in one transaction |
-| GET | `/api/communities/{slug}/feed?page=0&size=20` | public | hot ranking, last 7 days only (see below). `page` >= 0, `size` 1 to 50, else `400`. Items: id, title, bodyPreview (200 chars), score, authorId, communityId, createdAt, commentCount. Not cached yet |
-| GET | `/api/posts/{id}` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. **At most 200 top-level comments are returned**, best first; replies only for those; no paging yet |
+| GET | `/api/communities/{slug}/feed?page=0&size=20` | public | hot ranking, last 7 days only (see below). `page` >= 0, `size` 1 to 50, else `400`. Items: id, title, bodyPreview (200 chars), score, authorId, communityId, createdAt, commentCount. Page 0 at size 20 is cached in Redis for 45 s (see "Feed cache"); every other page or size is not |
+| GET | `/api/posts/{id}` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. **At most 200 top-level comments are returned**, best first; replies only for those; no paging yet. With a valid bearer token every post, comment and reply also carries `myVote` (1, -1, or 0 for no vote); anonymous callers get no `myVote` field. **A bad or expired token on this public route is a `401`**, not an anonymous response: Spring authenticates any bearer token that is sent, so a client must not send a stale token |
 | POST | `/api/posts/{id}/comments` | token | body 1 to 10,000 characters; `404` if the post does not exist |
 | POST | `/api/comments/{id}/replies` | token | `404` if the comment does not exist; `400` if it is itself a reply (two levels only) |
 | PUT | `/api/posts/{id}/vote`, `/api/comments/{id}/vote` | token | body `{"value": 1 \| -1 \| 0}` is the desired state (0 removes the vote); anything else `400`, unknown target `404`. Returns `{score, myVote}`. Idempotent. Voting on your own post or comment is allowed |
@@ -120,8 +121,8 @@ text). Only `http://localhost:4200` may call the API from a browser. All times a
  Angular app [planned, Week 2]
         |  JWT in the Authorization header, CORS limited to one origin
         v
- Spring Boot API  [built] ---------------- Redis [in Compose; feed cache planned, Week 2]
-   auth . posts . comments . votes . feed
+ Spring Boot API  [built] ---------------- Redis [built: feed cache, page 0 size 20, TTL 45 s]
+   auth . posts . comments . votes . feed          (the cache is optional: the API works with Redis down)
         |
         |  post + outbox row in ONE transaction  [built]
         v
@@ -176,8 +177,32 @@ Measured with `scripts/perf/feed-perf.sh` on the author's laptop (MySQL 8.4 in D
 Honest reading: the cost of a feed request grows with the **number of posts in the 7-day window**, not with the page
 size, and every page pays it, because the rank is computed and cannot use an index for ordering. Shape (b), the worst
 realistic case, is 9 ms inside the 200 ms p95 target, which is marginal, not comfortable. The first fixes, in order, are a
-cache of page 1 (planned, Week 2: it protects the cache-miss worst case of about 190 ms) and then a materialized hot
+cache of page 1 (built, see "Feed cache": it protects the worst case, but a miss still pays about 190 ms) and then a materialized hot
 value or a Redis sorted set per community.
+
+## Feed cache (Redis)
+
+Cache-aside for **one page**: page 0 at size 20, per community, key `feed:{communityId}:p1:s20`, TTL 45 s, value = the
+response as JSON (Jackson, not JDK serialization). Any other page or size never touches Redis.
+
+- **Invalidation:** the key is deleted in an `AFTER_COMMIT` listener on the post-created event, so a rolled-back post
+  cannot evict a good page. **A vote never deletes it**: scores on the feed can be up to 45 s stale (a vote response and the
+  thread are always current). Evicting on every vote would make the hottest page a permanent miss.
+- **Redis can never fail a request.** Read, write and delete errors are caught, logged at WARN, and MySQL is read. The
+  client has 200 ms command and connect timeouts (`spring.data.redis.timeout`, `spring.data.redis.connect-timeout`).
+  After a failed read the request does not try to write to Redis again. The Redis health indicator is switched off, so
+  a cache outage does not turn `/actuator/health` DOWN.
+- **What an outage costs (measured with the Lettuce client):** a cache-eligible feed request takes about 220 ms instead
+  of about 12 ms while Redis is down but the connection was already open (Lettuce buffers commands during a reconnect
+  until the 200 ms command timeout, so it does not fail fast); 220 to 250 ms when Redis is frozen; and about 20 ms when
+  the app started while Redis was already down (the connect is refused at once). Recovery is automatic: the first request
+  after Redis returns is slow, the next ones are normal. Votes do not touch Redis at all, and creating a post pays at most
+  one timeout.
+- **Counters:** `feed_cache_hit` and `feed_cache_miss` (Micrometer; a Redis outage counts as a miss). The
+  `/actuator/metrics` endpoint is not exposed (only `health` and `info` are), so today the counters are visible to tests and
+  to any registry you add later, not over HTTP.
+- **Accepted race:** a request that read MySQL just before a post's commit can write its now-stale page just after
+  the delete; the 45 s TTL bounds it.
 
 ## Votes
 
@@ -229,7 +254,7 @@ the target-row lock or turning the delta into a blind `+1` makes them fail.
   (per IP and per account) in front of `/api/auth/login`.
 - Community creation (communities are seeded by a migration), moderation, uploads, markdown, notifications
 - Comment depth past one reply, comment paging beyond the first 200 top-level comments
-- Cursor pagination, a stored hot score, cache invalidation on votes
+- Cursor pagination, a stored hot score, cache invalidation on votes, caching of any page other than page 0 at size 20
 - Editing or deleting posts and comments
 
 ## Spring Boot 4 / Spring Security 7 differences that bit
@@ -258,6 +283,6 @@ Found while building this, each confirmed by a jar, a compiler error or a test:
 
 ## Pinned versions
 
-Spring Boot 4.1.2, Spring Security 7.1.2, Hibernate 7.4.13, Spring AI 2.0.2 (Week 3), springdoc 3.2.0, Resilience4j 2.4.0
+Spring Boot 4.1.2, Spring Security 7.1.2, Hibernate 7.4.13, Lettuce 7.5.2 (via `spring-boot-starter-data-redis`), Spring AI 2.0.2 (Week 3), springdoc 3.2.0, Resilience4j 2.4.0
 (core modules only, Week 3), Testcontainers 2.0.5, Spring Kafka 4.1.2 (Week 3), Flyway 12.4.0, Connector/J 9.7.0, MySQL 8.4,
 Redis 7.4, Qdrant v1.18.3 (Week 3), Redpanda v26.2.7 (Week 3).

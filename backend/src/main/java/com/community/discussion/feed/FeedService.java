@@ -3,6 +3,8 @@ package com.community.discussion.feed;
 import com.community.discussion.common.ResourceNotFoundException;
 import com.community.discussion.community.Community;
 import com.community.discussion.community.CommunityRepository;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
@@ -45,16 +47,43 @@ public class FeedService {
     private final JdbcClient jdbc;
     private final CommunityRepository communities;
     private final Clock clock;
+    private final FeedCache cache;
+    private final Counter cacheHits;
+    private final Counter cacheMisses;
 
-    public FeedService(JdbcClient jdbc, CommunityRepository communities, Clock clock) {
+    public FeedService(JdbcClient jdbc, CommunityRepository communities, Clock clock, FeedCache cache,
+                       MeterRegistry meters) {
         this.jdbc = jdbc;
         this.communities = communities;
         this.clock = clock;
+        this.cache = cache;
+        this.cacheHits = meters.counter("feed_cache_hit");
+        this.cacheMisses = meters.counter("feed_cache_miss");
     }
 
     public FeedResponse feed(String slug, int page, int size) {
         Community community = communities.findBySlug(slug)
                 .orElseThrow(() -> new ResourceNotFoundException("Community not found."));
+
+        // Cache-aside, first page at the default size only. Counted per request that is eligible for the cache:
+        // a hit, or a miss (including "Redis unavailable", which is read from MySQL like any miss).
+        if (!FeedCache.isCacheable(page, size)) {
+            return load(community, page, size);
+        }
+        FeedCache.Lookup lookup = cache.get(community.getId());
+        if (lookup.status() == FeedCache.Lookup.Status.HIT) {
+            cacheHits.increment();
+            return lookup.value();
+        }
+        cacheMisses.increment();
+        FeedResponse fresh = load(community, page, size);
+        if (lookup.status() == FeedCache.Lookup.Status.MISS) { // do not pay a second timeout when Redis just failed
+            cache.put(community.getId(), fresh);
+        }
+        return fresh;
+    }
+
+    private FeedResponse load(Community community, int page, int size) {
         // the connection's session zone is forced to UTC (application.yml), so a UTC LocalDateTime is exact
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
 

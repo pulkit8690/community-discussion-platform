@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end demo of the Week 1 API. Needs: bash, curl, jq, and the API running (see the README).
+# End-to-end demo of the API. Needs: bash, curl, jq, and the API running (see the README).
 #
 #   BASE_URL   where the API listens           (default http://localhost:8080)
 #   DB_PORT    only used in the hint printed when the API is unreachable (default 3306)
@@ -144,6 +144,13 @@ expect_eq "top-level comments" "$(jq -r '.comments | length' <<<"$BODY")" "1"
 expect_eq "replies under the comment" "$(jq -r '.comments[0].replies | length' <<<"$BODY")" "1"
 info "$(jq -c '{post: .post.title, comment: .comments[0].body, reply: .comments[0].replies[0].body}' <<<"$BODY")"
 if grep -qiF "$EMAIL" <<<"$BODY"; then fail "the thread leaks the author's email"; else pass "the thread contains no email, only authorId"; fi
+
+step "13. The same thread with my token: myVote is added"
+call GET "/api/posts/$POST_ID" "$TOKEN"
+expect_status "thread with a token" 200
+expect_eq "myVote on the post" "$(jq -r .post.myVote <<<"$BODY")" "1"
+expect_eq "myVote on the comment (I did not vote on it)" "$(jq -r '.comments[0].myVote' <<<"$BODY")" "0"
+expect_eq "myVote on the reply" "$(jq -r '.comments[0].replies[0].myVote' <<<"$BODY")" "0"
 
 printf '\n'
 if [ "$FAILURES" -eq 0 ]; then

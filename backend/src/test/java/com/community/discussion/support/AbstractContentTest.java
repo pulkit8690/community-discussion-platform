@@ -43,7 +43,11 @@ public abstract class AbstractContentTest extends AbstractAuthTest {
     }
 
     protected long createPost(Session author, String title, String body) throws Exception {
-        String response = body(postAs(author.token(), "/api/communities/" + SLUG + "/posts", postBody(title, body))
+        return createPostIn(SLUG, author, title, body);
+    }
+
+    protected long createPostIn(String communitySlug, Session author, String title, String body) throws Exception {
+        String response = body(postAs(author.token(), "/api/communities/" + communitySlug + "/posts", postBody(title, body))
                 .andExpect(status().isCreated()).andReturn());
         return ((Number) JsonPath.read(response, "$.id")).longValue();
     }

@@ -6,6 +6,18 @@ spring:
     url: ${DB_URL:jdbc:mysql://localhost:${DB_PORT:3306}/community?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true}
     username: ${DB_USERNAME:community}
     password: ${DB_PASSWORD:community}
+  data:
+    redis:
+      # Redis is only a cache (the feed). The defaults match docker-compose.yml; REDIS_PORT is read by Compose too.
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # Both timeouts are short on purpose: a dead or frozen Redis must cost a request about 200 ms, not hang it.
+      # spring.data.redis.timeout is the Lettuce COMMAND timeout.
+      timeout: 200ms
+      connect-timeout: 200ms
+      # Redis is not used as a repository store; without this Spring Data logs an INFO line per JPA repository.
+      repositories:
+        enabled: false
   jpa:
     open-in-view: false
     hibernate:
@@ -28,6 +40,10 @@ app:
     allowed-origin: ${CORS_ALLOWED_ORIGIN:http://localhost:4200}
 
 management:
+  health:
+    redis:
+      # Redis is an optional cache: its outage must not turn the application's health DOWN.
+      enabled: false
   endpoints:
     web:
       exposure:

@@ -1,7 +1,6 @@
 package com.community.discussion.post;
 
 import com.community.discussion.auth.CurrentUser;
-import com.community.discussion.comment.ThreadQuery;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,11 +16,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class PostController {
 
     private final PostService posts;
-    private final ThreadQuery thread;
+    private final PostThreadService threads;
 
-    public PostController(PostService posts, ThreadQuery thread) {
+    public PostController(PostService posts, PostThreadService threads) {
         this.posts = posts;
-        this.thread = thread;
+        this.threads = threads;
     }
 
     @PostMapping("/api/communities/{slug}/posts")
@@ -31,10 +30,13 @@ public class PostController {
         return PostResponse.from(posts.create(slug, CurrentUser.id(jwt), request.title(), request.body()));
     }
 
-    /** Public. Two queries in total: the post, then all of its comments and replies at once. */
+    /**
+     * Public. Anonymous: 2 queries (the post, then all comments and replies). With a valid bearer token: one more
+     * query for the caller's votes, and {@code myVote} on the post and every comment and reply. An invalid or
+     * expired token is still a 401 here, as on every route: Spring authenticates a bearer token whenever one is sent.
+     */
     @GetMapping("/api/posts/{id}")
-    public PostDetailResponse get(@PathVariable long id) {
-        PostResponse post = PostResponse.from(posts.get(id));
-        return new PostDetailResponse(post, thread.load(id));
+    public PostDetailResponse get(@PathVariable long id, @AuthenticationPrincipal Jwt jwt) {
+        return threads.get(id, jwt == null ? null : CurrentUser.id(jwt));
     }
 }

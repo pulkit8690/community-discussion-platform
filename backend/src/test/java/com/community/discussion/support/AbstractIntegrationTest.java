@@ -8,13 +8,13 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * Base class for tests that need the full app against a real MySQL (Testcontainers).
- * Every subclass shares one cached Spring context (and so one MySQL container).
+ * Base class for tests that need the full app against a real MySQL and Redis (Testcontainers).
+ * Every subclass shares one cached Spring context (and so one MySQL and one Redis container).
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "app.jwt.secret=" + AbstractIntegrationTest.TEST_JWT_SECRET)
 @AutoConfigureMockMvc
-@Import({MySqlContainerConfig.class, TestClockConfig.class})
+@Import({MySqlContainerConfig.class, RedisContainerConfig.class, TestClockConfig.class})
 public abstract class AbstractIntegrationTest {
 
     /** A test-only secret (44 bytes). The real one always comes from the JWT_SECRET environment variable. */

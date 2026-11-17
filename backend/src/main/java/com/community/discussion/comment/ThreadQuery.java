@@ -66,7 +66,7 @@ public class ThreadQuery {
         return rows.stream()
                 .filter(row -> row.parentId() == null)
                 .map(row -> new ThreadComment(row.id(), row.postId(), row.authorId(), row.body(), row.score(),
-                        row.createdAt(), repliesByParent.getOrDefault(row.id(), List.of())))
+                        row.createdAt(), null, repliesByParent.getOrDefault(row.id(), List.of())))
                 .toList();
     }
 
@@ -76,6 +76,6 @@ public class ThreadQuery {
         // the connection's session zone is forced to UTC (application.yml), so the DATETIME is a UTC instant
         Instant createdAt = rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC);
         return new CommentResponse(rs.getLong("id"), rs.getLong("post_id"), parentId, rs.getLong("author_id"),
-                rs.getString("body"), rs.getInt("score"), createdAt);
+                rs.getString("body"), rs.getInt("score"), createdAt, null);
     }
 }
