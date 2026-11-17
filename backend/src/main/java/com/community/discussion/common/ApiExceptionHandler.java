@@ -3,6 +3,7 @@ package com.community.discussion.common;
 import com.community.discussion.auth.EmailAlreadyRegisteredException;
 import com.community.discussion.auth.InvalidCredentialsException;
 import com.community.discussion.comment.ReplyNestingException;
+import com.community.discussion.vote.InvalidVoteValueException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -62,6 +63,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     ProblemDetail replyNesting(ReplyNestingException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
         problem.setTitle("Replies cannot be nested");
+        return problem;
+    }
+
+    @ExceptionHandler(InvalidVoteValueException.class)
+    ProblemDetail invalidVote(InvalidVoteValueException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Request validation failed.");
+        problem.setTitle("Invalid request");
+        problem.setProperty("errors", List.of(Map.of("field", "value", "message", ex.getMessage())));
         return problem;
     }
 

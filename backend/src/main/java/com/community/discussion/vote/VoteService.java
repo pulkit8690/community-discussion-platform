@@ -1,0 +1,79 @@
+package com.community.discussion.vote;
+
+import com.community.discussion.common.ResourceNotFoundException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * One transaction per vote, one lock order for everyone: the TARGET row first, then the vote row.
+ *
+ * <p><b>Why the target lock first.</b> Every voter on one post (or comment) queues on that row, so for a given
+ * target there is exactly one vote transaction at a time: the same user's parallel requests and different users'
+ * requests are all serialized. That is what makes "read my old vote, compute the delta, write" safe.
+ *
+ * <p><b>Why READ_COMMITTED (option a), not a plain read under REPEATABLE READ (option b).</b>
+ * Under REPEATABLE READ a {@code SELECT ... FOR UPDATE} on a vote row that does not exist yet takes a GAP lock.
+ * Gap locks from two transactions voting on DIFFERENT targets (so not serialized by the target lock) can
+ * overlap on the same index gap, and then each one's INSERT waits for the other's gap lock: a deadlock.
+ * Under READ_COMMITTED InnoDB takes no gap locks for this read, so that cycle cannot form, and every statement
+ * reads the latest committed data, so there is no stale snapshot to reason about. Option (b) would also be
+ * correct, but only while no consistent read happens before the target lock (the snapshot starts at the first
+ * plain SELECT); that is an invisible rule one future edit can break. READ_COMMITTED does not depend on
+ * statement order. (MySQL 8 defaults to ROW binary logging, which READ_COMMITTED requires.)
+ *
+ * <p>No retry loop: if a deadlock ever happens it should surface as a failure, not be hidden.
+ */
+@Service
+public class VoteService {
+
+    private final JdbcClient jdbc;
+
+    public VoteService(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public VoteResponse vote(TargetType type, long targetId, long userId, int value) {
+        String table = type.table();
+
+        // 1. lock the target row (also the existence check: no row, no vote)
+        jdbc.sql("SELECT id FROM " + table + " WHERE id = :id FOR UPDATE")
+                .param("id", targetId).query(Long.class).optional()
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        type == TargetType.POST ? "Post not found." : "Comment not found."));
+
+        // 2. my existing vote, if any (locking read; no gap lock under READ_COMMITTED)
+        Integer existing = jdbc.sql("""
+                        SELECT value FROM votes
+                        WHERE user_id = :user AND target_type = :type AND target_id = :target FOR UPDATE""")
+                .param("user", userId).param("type", type.name()).param("target", targetId)
+                .query(Integer.class).optional().orElse(null);
+
+        // 3. the state machine
+        VoteTransition transition = VoteTransition.of(existing, value);
+        switch (transition.action()) {
+            case INSERT -> jdbc.sql("INSERT INTO votes (user_id, target_type, target_id, value) VALUES (:user, :type, :target, :value)")
+                    .param("user", userId).param("type", type.name()).param("target", targetId).param("value", value)
+                    .update();
+            case UPDATE -> jdbc.sql("UPDATE votes SET value = :value WHERE user_id = :user AND target_type = :type AND target_id = :target")
+                    .param("user", userId).param("type", type.name()).param("target", targetId).param("value", value)
+                    .update();
+            case DELETE -> jdbc.sql("DELETE FROM votes WHERE user_id = :user AND target_type = :type AND target_id = :target")
+                    .param("user", userId).param("type", type.name()).param("target", targetId)
+                    .update();
+            case NONE -> { }
+        }
+
+        // 4. atomic delta in SQL, never a score computed in Java
+        if (transition.delta() != 0) {
+            jdbc.sql("UPDATE " + table + " SET score = score + :delta WHERE id = :id")
+                    .param("delta", transition.delta()).param("id", targetId).update();
+        }
+
+        int score = jdbc.sql("SELECT score FROM " + table + " WHERE id = :id")
+                .param("id", targetId).query(Integer.class).single();
+        return new VoteResponse(score, value);
+    }
+}

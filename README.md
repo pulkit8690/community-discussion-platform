@@ -5,8 +5,8 @@ Spring Boot 4 + MySQL + Redis + Kafka (Redpanda) + Qdrant on the backend, Angula
 local semantic search (ONNX embeddings through Spring AI) with a MySQL FULLTEXT fallback.
 
 **Status: Week 1 in progress.** Done: backend skeleton, Compose `core` profile, CI workflow, the Flyway schema,
-authentication (register, login, `/api/me`), communities, posts, two-level comments and the transactional outbox row.
-Next: votes and the hot feed.
+authentication (register, login, `/api/me`), communities, posts, two-level comments, the transactional outbox row and votes.
+Next: the hot feed.
 
 ## Layout
 
@@ -44,6 +44,7 @@ to change the Compose ones. If something already uses port 3306, set `DB_PORT` i
 | GET | `/api/posts/{id}` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. **At most 200 top-level comments are returned** (best first); replies are returned for those only, and there is no paging yet |
 | POST | `/api/posts/{id}/comments` | bearer token | body 1 to 10,000 characters; `404` if the post does not exist |
 | POST | `/api/comments/{id}/replies` | bearer token | `404` if the comment does not exist; `400` if it is itself a reply (two levels only); the reply's post comes from its parent |
+| PUT | `/api/posts/{id}/vote`, `/api/comments/{id}/vote` | bearer token | body `{"value": 1 \| -1 \| 0}` is the desired state (0 removes the vote); anything else is `400`, an unknown target `404`. Returns `{score, myVote}`. Idempotent. Voting on your own post or comment is allowed |
 | GET | `/v3/api-docs` | public | live OpenAPI document (springdoc 3.2.0) |
 | GET | `/swagger-ui.html` | public | Swagger UI; use "Authorize" with the token from `/api/auth/login` |
 | GET | `/actuator/health` | public | |
@@ -52,6 +53,16 @@ Responses identify authors by `authorId` only; no response contains an email or 
 
 Every error is an RFC 9457 `application/problem+json` body, except a rejected CORS request (the framework answers
 that one with plain text). Only `http://localhost:4200` may call the API from a browser (`CORS_ALLOWED_ORIGIN` overrides it).
+
+## Votes: how they stay correct
+
+One transaction per vote. It locks the target row (`SELECT ... FOR UPDATE`) first, so all voters on one post queue
+there; then it reads the caller's vote row, applies the 9-case transition table (`VoteTransition`), and changes the
+score with `UPDATE ... SET score = score + :delta`. A stored vote is only 1 or -1. The transaction runs at
+**READ_COMMITTED**: under REPEATABLE READ, locking-reading a vote row that does not exist takes a gap lock, and two
+voters on different posts deadlock on the insert (reproduced: the mixed-storm test fails with "Deadlock found" on
+the first try under REPEATABLE READ and never under READ_COMMITTED). There is no retry loop. The tests assert
+`score == SUM(votes.value)` for every target after parallel storms.
 
 ## Not built, on purpose
 
