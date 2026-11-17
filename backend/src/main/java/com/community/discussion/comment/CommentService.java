@@ -1,29 +1,45 @@
 package com.community.discussion.comment;
 
+import com.community.discussion.common.ConflictException;
+import com.community.discussion.common.ForbiddenException;
 import com.community.discussion.common.ResourceNotFoundException;
+import com.community.discussion.community.Community;
+import com.community.discussion.community.CommunityRepository;
+import com.community.discussion.post.Post;
 import com.community.discussion.post.PostRepository;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 
 @Service
 public class CommentService {
 
     private final CommentRepository comments;
     private final PostRepository posts;
+    private final CommunityRepository communities;
+    private final JdbcClient jdbc;
     private final Clock clock;
 
-    public CommentService(CommentRepository comments, PostRepository posts, Clock clock) {
+    public CommentService(CommentRepository comments, PostRepository posts, CommunityRepository communities,
+                          JdbcClient jdbc, Clock clock) {
         this.comments = comments;
         this.posts = posts;
+        this.communities = communities;
+        this.jdbc = jdbc;
         this.clock = clock;
     }
 
-    /** A top-level comment: parent_id stays NULL. */
+    /**
+     * A top-level comment: parent_id stays NULL. 404 for no such post or a deleted community; 409 for a deleted post
+     * (its thread is still readable, but it takes no new comments).
+     */
     public Comment addComment(long postId, long authorId, String body) {
-        if (!posts.existsById(postId)) {
-            throw new ResourceNotFoundException("Post not found.");
-        }
+        Post post = posts.findById(postId).orElseThrow(() -> new ResourceNotFoundException("Post not found."));
+        requireOpenPost(post);
         return comments.saveAndFlush(new Comment(postId, null, authorId, body, clock.instant()));
     }
 
@@ -31,14 +47,53 @@ public class CommentService {
      * A reply: the parent must exist and must itself be top-level (the depth cap, which MySQL cannot express
      * without a trigger). post_id is copied from the parent, never taken from the client. A parent's own
      * parent_id never changes, so checking it here cannot race. The composite FK from V5 stays as the backstop
-     * for "same post as the parent".
+     * for "same post as the parent". 409 if the post or the parent comment is deleted.
      */
     public Comment addReply(long parentId, long authorId, String body) {
         Comment parent = comments.findById(parentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Comment not found."));
+        Post post = posts.findById(parent.getPostId()).orElseThrow(() -> new ResourceNotFoundException("Comment not found."));
+        requireOpenPost(post);
+        if (parent.isDeleted()) {
+            throw new ConflictException("Comment deleted", "This comment has been deleted; it can no longer be replied to.");
+        }
         if (parent.getParentId() != null) {
             throw new ReplyNestingException();
         }
         return comments.saveAndFlush(new Comment(parent.getPostId(), parent.getId(), authorId, body, clock.instant()));
+    }
+
+    /**
+     * Soft delete by the author only. The comment STAYS in the tree (its replies stay readable) with its body
+     * blanked; the thread shows it as deleted with no body and no author. Deleting again is a no-op.
+     * 404 for no such comment or a deleted community, 403 for someone else's comment.
+     */
+    @Transactional
+    public void delete(long commentId, long userId) {
+        Comment comment = comments.findById(commentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Comment not found."));
+        Post post = posts.findById(comment.getPostId()).orElseThrow(() -> new ResourceNotFoundException("Comment not found."));
+        Community community = communities.findById(post.getCommunityId()).orElseThrow();
+        if (community.isDeleted()) {
+            throw new ResourceNotFoundException("Comment not found.");
+        }
+        if (!comment.getAuthorId().equals(userId)) {
+            throw new ForbiddenException("Only the author can delete this comment.");
+        }
+        if (comment.isDeleted()) {
+            return;
+        }
+        jdbc.sql("UPDATE comments SET deleted_at = :now, body = '' WHERE id = :id AND deleted_at IS NULL")
+                .param("now", LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC)).param("id", commentId).update();
+    }
+
+    private void requireOpenPost(Post post) {
+        Community community = communities.findById(post.getCommunityId()).orElseThrow();
+        if (community.isDeleted()) {
+            throw new ResourceNotFoundException("Post not found.");
+        }
+        if (post.isDeleted()) {
+            throw new ConflictException("Post deleted", "This post has been deleted; it can no longer be commented on.");
+        }
     }
 }

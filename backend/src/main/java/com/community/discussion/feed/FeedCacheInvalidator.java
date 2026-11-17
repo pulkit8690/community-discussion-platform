@@ -1,6 +1,8 @@
 package com.community.discussion.feed;
 
+import com.community.discussion.community.CommunityDeleted;
 import com.community.discussion.post.PostCreated;
+import com.community.discussion.post.PostDeleted;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -24,6 +26,18 @@ class FeedCacheInvalidator {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     void onPostCreated(PostCreated event) {
+        cache.evict(event.communityId());
+    }
+
+    /** A deleted post must leave the cached page; a rolled-back delete never fires this. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    void onPostDeleted(PostDeleted event) {
+        cache.evict(event.communityId());
+    }
+
+    /** The feed endpoint already answers 404 for a deleted community before it reads the cache; this just frees the key. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    void onCommunityDeleted(CommunityDeleted event) {
         cache.evict(event.communityId());
     }
 }

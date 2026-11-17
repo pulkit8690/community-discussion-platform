@@ -21,6 +21,8 @@ import java.time.ZoneOffset;
 public class OutboxWriter {
 
     public static final String POST_CREATED = "post.created";
+    public static final String POST_UPDATED = "post.updated";
+    public static final String POST_DELETED = "post.deleted";
 
     private final JdbcClient jdbc;
     private final JsonMapper json;
@@ -45,6 +47,22 @@ public class OutboxWriter {
                 .param("eventType", POST_CREATED)
                 .param("payload", json.writeValueAsString(payload))
                 // the connection's session zone is forced to UTC (see application.yml), so a UTC LocalDateTime is exact
+                .param("createdAt", LocalDateTime.ofInstant(createdAt, ZoneOffset.UTC))
+                .update();
+    }
+
+    /**
+     * The index must forget a deleted post. The payload is just {postId}: the consumer deletes the point under the
+     * deterministic id and needs nothing else. Same rule as post.created: call it inside the deleting transaction.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordPostDeleted(long postId, Instant createdAt) {
+        jdbc.sql("""
+                        INSERT INTO outbox (aggregate_id, event_type, payload, created_at, published)
+                        VALUES (:aggregateId, :eventType, :payload, :createdAt, 0)""")
+                .param("aggregateId", postId)
+                .param("eventType", POST_DELETED)
+                .param("payload", "{\"postId\": " + postId + "}")
                 .param("createdAt", LocalDateTime.ofInstant(createdAt, ZoneOffset.UTC))
                 .update();
     }

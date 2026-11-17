@@ -59,6 +59,23 @@ public class QdrantIndex {
         }
     }
 
+    /**
+     * Removes the post's point. Idempotent: deleting a point that is not there (never indexed, or already deleted) is
+     * not an error. The collection is created first if missing, so a delete that arrives before anything was ever
+     * indexed does not fail on a collection that does not exist yet.
+     */
+    public void delete(long postId) {
+        try {
+            ensureCollection();
+            await(client.deleteAsync(properties.collection(), List.of(PointIdFactory.id(PointIds.forPost(postId)))));
+        } catch (ExecutionException | TimeoutException | RuntimeException e) {
+            throw new QdrantUnavailableException("Qdrant delete failed for post " + postId, unwrap(e));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new QdrantUnavailableException("Interrupted while deleting post " + postId, e);
+        }
+    }
+
     /** True when Qdrant answers its health check; never throws. Used by the probe that resumes a paused consumer. */
     public boolean healthy() {
         try {

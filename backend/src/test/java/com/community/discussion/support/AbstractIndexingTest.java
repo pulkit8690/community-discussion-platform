@@ -109,6 +109,14 @@ public abstract class AbstractIndexingTest extends AbstractContentTest {
         producer.send("post.created", Long.toString(key), value).get(10, TimeUnit.SECONDS);
     }
 
+    /** Publishes a record with the event-type header the outbox publisher would set. */
+    protected void publishEvent(String eventType, long key, String value) throws Exception {
+        var record = new org.apache.kafka.clients.producer.ProducerRecord<String, String>("post.created", null, Long.toString(key), value,
+                List.of(new org.apache.kafka.common.header.internals.RecordHeader("event-type",
+                        eventType.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        producer.send(record).get(10, TimeUnit.SECONDS);
+    }
+
     /** Reads a whole topic from the beginning with a throwaway consumer group. */
     protected List<ConsumerRecord<String, String>> readTopic(String topic) {
         var props = new java.util.HashMap<String, Object>();

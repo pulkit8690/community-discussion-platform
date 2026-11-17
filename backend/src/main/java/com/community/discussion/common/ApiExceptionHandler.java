@@ -2,6 +2,7 @@ package com.community.discussion.common;
 
 import com.community.discussion.auth.EmailAlreadyRegisteredException;
 import com.community.discussion.auth.InvalidCredentialsException;
+import com.community.discussion.auth.UsernameTakenException;
 import com.community.discussion.comment.ReplyNestingException;
 import com.community.discussion.vote.InvalidVoteValueException;
 import org.slf4j.Logger;
@@ -71,6 +72,35 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Request validation failed.");
         problem.setTitle("Invalid request");
         problem.setProperty("errors", List.of(Map.of("field", "value", "message", ex.getMessage())));
+        return problem;
+    }
+
+    @ExceptionHandler(UsernameTakenException.class)
+    ProblemDetail usernameTaken(UsernameTakenException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle("Username taken");
+        return problem;
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    ProblemDetail conflict(ConflictException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+        problem.setTitle(ex.title());
+        return problem;
+    }
+
+    @ExceptionHandler(ForbiddenException.class)
+    ProblemDetail forbidden(ForbiddenException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, ex.getMessage());
+        problem.setTitle("Forbidden");
+        return problem;
+    }
+
+    @ExceptionHandler(BadInputException.class)
+    ProblemDetail badInput(BadInputException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Request validation failed.");
+        problem.setTitle("Invalid request");
+        problem.setProperty("errors", List.of(Map.of("field", ex.field(), "message", ex.getMessage())));
         return problem;
     }
 

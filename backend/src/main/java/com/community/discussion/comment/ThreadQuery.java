@@ -35,8 +35,10 @@ public class ThreadQuery {
                 ORDER BY score DESC, created_at ASC, id ASC
                 LIMIT :cap
             )
-            SELECT c.id, c.post_id, c.parent_id, c.author_id, c.body, c.score, c.created_at
+            SELECT c.id, c.post_id, c.parent_id, c.author_id, u.username AS author_name, c.body, c.score, c.created_at,
+                   c.deleted_at
             FROM comments c
+            LEFT JOIN users u ON u.id = c.author_id
             WHERE c.post_id = :postId
               AND (c.id IN (SELECT id FROM capped) OR c.parent_id IN (SELECT id FROM capped))
             ORDER BY c.parent_id IS NOT NULL,
@@ -65,8 +67,8 @@ public class ThreadQuery {
         }
         return rows.stream()
                 .filter(row -> row.parentId() == null)
-                .map(row -> new ThreadComment(row.id(), row.postId(), row.authorId(), row.body(), row.score(),
-                        row.createdAt(), null, repliesByParent.getOrDefault(row.id(), List.of())))
+                .map(row -> new ThreadComment(row.id(), row.postId(), row.authorId(), row.authorName(), row.body(), row.score(),
+                        row.createdAt(), row.deleted(), null, repliesByParent.getOrDefault(row.id(), List.of())))
                 .toList();
     }
 
@@ -75,7 +77,9 @@ public class ThreadQuery {
         Long parentId = rs.wasNull() ? null : parent;
         // the connection's session zone is forced to UTC (application.yml), so the DATETIME is a UTC instant
         Instant createdAt = rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC);
-        return new CommentResponse(rs.getLong("id"), rs.getLong("post_id"), parentId, rs.getLong("author_id"),
-                rs.getString("body"), rs.getInt("score"), createdAt, null);
+        // a deleted comment is masked here too: its text and author never leave this method
+        return CommentResponse.of(rs.getLong("id"), rs.getLong("post_id"), parentId, rs.getLong("author_id"),
+                rs.getString("author_name"), rs.getString("body"), rs.getInt("score"), createdAt,
+                rs.getObject("deleted_at") != null);
     }
 }

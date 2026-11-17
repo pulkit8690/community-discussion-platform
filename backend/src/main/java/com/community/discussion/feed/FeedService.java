@@ -32,16 +32,18 @@ public class FeedService {
      * LEFT(body, 200) is in the inner query so a full TEXT body is never carried past it.
      */
     private static final String SQL = """
-            SELECT p.id, p.title, p.body_preview, p.score, p.author_id, p.community_id, p.created_at,
-                   (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) AS comment_count
+            SELECT p.id, p.title, p.body_preview, p.score, p.author_id, u.username AS author_name, p.community_id,
+                   p.created_at,
+                   (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count
             FROM (
                 SELECT id, title, LEFT(body, 200) AS body_preview, score, author_id, community_id, created_at,
                        score / POW(GREATEST(TIMESTAMPDIFF(SECOND, created_at, :now), 0) / 3600.0 + 2, 1.5) AS hot
                 FROM posts
-                WHERE community_id = :cid AND created_at > :now - INTERVAL 7 DAY
+                WHERE community_id = :cid AND created_at > :now - INTERVAL 7 DAY AND deleted_at IS NULL
                 ORDER BY score / POW(GREATEST(TIMESTAMPDIFF(SECOND, created_at, :now), 0) / 3600.0 + 2, 1.5) DESC, id DESC
                 LIMIT :limit OFFSET :offset
             ) p
+            JOIN users u ON u.id = p.author_id
             ORDER BY p.hot DESC, p.id DESC""";
 
     private final JdbcClient jdbc;
@@ -63,6 +65,7 @@ public class FeedService {
 
     public FeedResponse feed(String slug, int page, int size) {
         Community community = communities.findBySlug(slug)
+                .filter(c -> !c.isDeleted()) // a deleted community is 404, checked before any cache read
                 .orElseThrow(() -> new ResourceNotFoundException("Community not found."));
 
         // Cache-aside, first page at the default size only. Counted per request that is eligible for the cache:
@@ -103,6 +106,7 @@ public class FeedService {
     private static FeedItem map(ResultSet rs, int rowNum) throws SQLException {
         Instant createdAt = rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC);
         return new FeedItem(rs.getLong("id"), rs.getString("title"), rs.getString("body_preview"), rs.getInt("score"),
-                rs.getLong("author_id"), rs.getLong("community_id"), createdAt, rs.getLong("comment_count"));
+                rs.getLong("author_id"), rs.getString("author_name"), rs.getLong("community_id"), createdAt,
+                rs.getLong("comment_count"));
     }
 }

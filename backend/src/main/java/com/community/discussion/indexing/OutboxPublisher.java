@@ -77,10 +77,11 @@ public class OutboxPublisher {
     public int publishBatch() {
         Integer marked = transaction.execute(status -> {
             List<Row> rows = jdbc.sql("""
-                            SELECT id, aggregate_id, CAST(payload AS CHAR) AS payload FROM outbox
+                            SELECT id, aggregate_id, event_type, CAST(payload AS CHAR) AS payload FROM outbox
                             WHERE published = false ORDER BY id LIMIT :limit FOR UPDATE SKIP LOCKED""")
                     .param("limit", batchSize)
-                    .query((rs, n) -> new Row(rs.getLong("id"), rs.getLong("aggregate_id"), rs.getString("payload")))
+                    .query((rs, n) -> new Row(rs.getLong("id"), rs.getLong("aggregate_id"), rs.getString("event_type"),
+                            rs.getString("payload")))
                     .list();
             if (rows.isEmpty()) {
                 return 0;
@@ -94,7 +95,7 @@ public class OutboxPublisher {
                     break; // the broker is too slow (or down): do not spend minutes sending the rest of the batch
                 }
                 try {
-                    futures.add(sender.send(Long.toString(row.aggregateId()), row.payload()));
+                    futures.add(sender.send(row.eventType(), Long.toString(row.aggregateId()), row.payload()));
                     inFlight.add(row);
                 } catch (RuntimeException e) {
                     log.warn("Outbox send to the broker failed for row {}: {}", row.id(), e.toString());
@@ -142,6 +143,6 @@ public class OutboxPublisher {
         }
     }
 
-    private record Row(long id, long aggregateId, String payload) {
+    private record Row(long id, long aggregateId, String eventType, String payload) {
     }
 }

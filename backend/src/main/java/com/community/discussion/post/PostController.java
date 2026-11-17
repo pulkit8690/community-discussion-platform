@@ -1,10 +1,12 @@
 package com.community.discussion.post;
 
 import com.community.discussion.auth.CurrentUser;
+import com.community.discussion.user.UserDirectory;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,17 +19,20 @@ public class PostController {
 
     private final PostService posts;
     private final PostThreadService threads;
+    private final UserDirectory users;
 
-    public PostController(PostService posts, PostThreadService threads) {
+    public PostController(PostService posts, PostThreadService threads, UserDirectory users) {
         this.posts = posts;
         this.threads = threads;
+        this.users = users;
     }
 
     @PostMapping("/api/communities/{slug}/posts")
     @ResponseStatus(HttpStatus.CREATED)
     public PostResponse create(@PathVariable String slug, @AuthenticationPrincipal Jwt jwt,
                                @Valid @RequestBody CreatePostRequest request) {
-        return PostResponse.from(posts.create(slug, CurrentUser.id(jwt), request.title(), request.body()));
+        long userId = CurrentUser.id(jwt);
+        return PostResponse.from(posts.create(slug, userId, request.title(), request.body()), users.usernameOf(userId));
     }
 
     /**
@@ -38,5 +43,12 @@ public class PostController {
     @GetMapping("/api/posts/{id}")
     public PostDetailResponse get(@PathVariable long id, @AuthenticationPrincipal Jwt jwt) {
         return threads.get(id, jwt == null ? null : CurrentUser.id(jwt));
+    }
+
+    /** Author only. 204 whether the post was just deleted or already was (idempotent); 403 for someone else's post; 404 if unknown. */
+    @DeleteMapping("/api/posts/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable long id, @AuthenticationPrincipal Jwt jwt) {
+        posts.delete(id, CurrentUser.id(jwt));
     }
 }

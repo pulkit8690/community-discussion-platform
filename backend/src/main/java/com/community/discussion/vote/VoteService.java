@@ -1,5 +1,6 @@
 package com.community.discussion.vote;
 
+import com.community.discussion.common.ConflictException;
 import com.community.discussion.common.ResourceNotFoundException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -28,6 +29,16 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class VoteService {
 
+    private static final String POST_LOCK_SQL = """
+            SELECT p.deleted_at IS NOT NULL AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted
+            FROM posts p JOIN communities c ON c.id = p.community_id
+            WHERE p.id = :id FOR UPDATE OF p""";
+
+    private static final String COMMENT_LOCK_SQL = """
+            SELECT cm.deleted_at IS NOT NULL AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted
+            FROM comments cm JOIN posts p ON p.id = cm.post_id JOIN communities c ON c.id = p.community_id
+            WHERE cm.id = :id FOR UPDATE OF cm""";
+
     private final JdbcClient jdbc;
 
     public VoteService(JdbcClient jdbc) {
@@ -38,11 +49,21 @@ public class VoteService {
     public VoteResponse vote(TargetType type, long targetId, long userId, int value) {
         String table = type.table();
 
-        // 1. lock the target row (also the existence check: no row, no vote)
-        jdbc.sql("SELECT id FROM " + table + " WHERE id = :id FOR UPDATE")
-                .param("id", targetId).query(Long.class).optional()
-                .orElseThrow(() -> new ResourceNotFoundException(
-                        type == TargetType.POST ? "Post not found." : "Comment not found."));
+        // 1. lock the target row (also the existence check: no row, no vote). The community row is only READ (FOR UPDATE
+        // OF names the one table to lock), so voters of different posts never queue on their community.
+        String notFound = type == TargetType.POST ? "Post not found." : "Comment not found.";
+        boolean[] flags = jdbc.sql(type == TargetType.POST ? POST_LOCK_SQL : COMMENT_LOCK_SQL)
+                .param("id", targetId)
+                .query((rs, n) -> new boolean[]{rs.getBoolean("community_deleted"), rs.getBoolean("item_deleted")})
+                .optional()
+                .orElseThrow(() -> new ResourceNotFoundException(notFound));
+        if (flags[0]) {
+            throw new ResourceNotFoundException(notFound); // its community was deleted
+        }
+        if (flags[1]) {
+            throw new ConflictException(type == TargetType.POST ? "Post deleted" : "Comment deleted",
+                    "A deleted " + (type == TargetType.POST ? "post" : "comment") + " cannot be voted on.");
+        }
 
         // 2. my existing vote, if any (locking read; no gap lock under READ_COMMITTED)
         Integer existing = jdbc.sql("""

@@ -48,8 +48,9 @@ class MeEndpointTest extends AbstractAuthTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.id").value(session.id()))
                 .andExpect(jsonPath("$.email").value(session.email()))
+                .andExpect(jsonPath("$.username").value(session.username()))
                 .andExpect(jsonPath("$.createdAt").value("2026-03-01T10:15:30Z"))
-                .andExpect(jsonPath("$.*", hasSize(3)));
+                .andExpect(jsonPath("$.*", hasSize(4)));
     }
 
     @Test

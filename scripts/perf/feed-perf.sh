@@ -39,7 +39,7 @@ trap cleanup EXIT
 generate() { # $1 = how many seconds back created_at is spread over
   mysql_exec <<SQL
 SET SESSION cte_max_recursion_depth = 200000;
-INSERT INTO users (email, password_hash, created_at) VALUES ('perf-user@example.invalid', 'x', UTC_TIMESTAMP(3));
+INSERT INTO users (email, username, password_hash, created_at) VALUES ('perf-user@example.invalid', 'perf_user', 'x', UTC_TIMESTAMP(3));
 SET @uid = LAST_INSERT_ID();
 INSERT INTO communities (slug, name, created_at) VALUES ('$SLUG', 'Perf feed', UTC_TIMESTAMP(3));
 SET @cid = LAST_INSERT_ID();

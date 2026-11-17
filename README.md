@@ -156,10 +156,14 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| POST | `/api/auth/register` | public | email is trimmed and lower-cased; password 8 to 72 UTF-8 bytes; `409` if the email exists (also under concurrent requests) |
+| POST | `/api/auth/register` | public | `email` (trimmed, lower-cased), `username` (3 to 20 of letters, digits, underscore, hyphen; unique ignoring case; shown as `u/username`) and `password` (8 to 72 UTF-8 bytes). `409` if the email or the username is taken, also under concurrent requests |
 | POST | `/api/auth/login` | public | returns a 24h HS256 bearer token; an unknown email and a wrong password give the identical `401` |
-| GET | `/api/me` | token | id, email, createdAt |
-| GET | `/api/communities` | public | the seeded communities (there is no create endpoint) |
+| GET | `/api/me` | token | id, email, username, createdAt |
+| GET | `/api/communities` | public | every community that has not been deleted (seeded and user-created), with `ownerId` and `ownerName` (null for the seeded ones) |
+| POST | `/api/communities` | token | `slug` 3 to 21 of `[a-z0-9_]`, `name` up to 50, `description` up to 500 (optional). The caller becomes the owner. `400` for an invalid or reserved slug (`all`, `popular`, `home`, `new`, `create`, `submit`, `search`, `login`, `register`), `409` for a slug that is taken, race-safe. **A deleted community keeps its slug reserved**, so re-creating it is also a `409` |
+| DELETE | `/api/communities/{slug}` | token | owner only (`403` for anyone else and for the seeded communities, `404` if unknown or already deleted). Soft delete; `204` |
+| DELETE | `/api/posts/{id}` | token | author only (`403` otherwise, `404` if unknown). Soft delete; `204`, and `204` again if repeated |
+| DELETE | `/api/comments/{id}` | token | author only, same codes. Soft delete; the comment stays in the tree |
 | POST | `/api/communities/{slug}/posts` | token | title 1 to 300 characters, body 1 to 10,000; the author is the token's user, never the request body; `404` for an unknown slug. Inserts the post and one `post.created` outbox row in one transaction |
 | GET | `/api/communities/{slug}/feed?page=0&size=20` | public | hot ranking, last 7 days only (see below). `page` >= 0, `size` 1 to 50, else `400`. Items: id, title, bodyPreview (200 chars), score, authorId, communityId, createdAt, commentCount. Page 0 at size 20 is cached in Redis for 45 s (see "Feed cache"); every other page or size is not |
 | GET | `/api/posts/{id}` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. **At most 200 top-level comments are returned**, best first; replies only for those; no paging yet. With a valid bearer token every post, comment and reply also carries `myVote` (1, -1, or 0 for no vote); anonymous callers get no `myVote` field. **A bad or expired token on this public route is a `401`**, not an anonymous response: Spring authenticates any bearer token that is sent, so a client must not send a stale token |
@@ -171,7 +175,7 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 
 The vote body `value` is documented in `/v3/api-docs` as an integer enum (-1, 0, 1); the server accepts only a JSON integer and answers `400` to a string.
 
-Responses identify authors by `authorId` only; no response contains an email or any other user field. Every error is an
+Responses identify authors by `authorId` and `authorName` (the username); no response contains an email or any other user field. Every error is an
 RFC 9457 `application/problem+json` body, except a rejected CORS request (the framework answers that one with plain
 text). Only `http://localhost:4200` may call the API from a browser. All times are UTC (`2026-03-01T10:15:30.123Z`).
 
@@ -200,6 +204,28 @@ text). Only `http://localhost:4200` may call the API from a browser. All times a
 
 A post is visible in the feed and thread the moment its transaction commits. With indexing switched on, the outbox row is
 published and the post is indexed within a second or two (see "Search indexing"); with it off (the default) the rows just wait.
+
+## Soft deletes
+
+Deleting never removes a row: it sets `deleted_at`, so threads, replies, votes and the outbox keep pointing at something.
+
+| | What happens |
+|---|---|
+| **Post** | `deleted_at` is set and the body is blanked (`''`) in one statement, in the same transaction that writes a `post.deleted` outbox row (so the search index forgets it) and publishes the event that evicts the community's feed key after the commit. If anything in that transaction fails, the post is not deleted and no outbox row exists. Votes never evict the feed key. |
+| **Comment** | `deleted_at` is set and the body blanked. The comment **stays in the tree**, so its replies stay readable. No outbox row, no cache eviction (comment counts in the cached feed page may lag up to 45 s, like scores). |
+| **Community** | `deleted_at` is set. Its feed, its posts' threads, and creating, commenting or voting inside it all answer `404`; it leaves `GET /api/communities`; its feed key is evicted. The row, and so the slug, is kept forever. |
+
+What a deleted item looks like in the JSON: its id, community, title (posts), score and time stay; `body`, `authorId` and
+`authorName` are **explicit nulls**, and `deleted` is `true` (the thread has `deleted` on the post and on every comment
+and reply; the field is `false` otherwise). The text, the author and any email never appear in the response.
+
+Around deleted items: the feed excludes deleted posts and counts only live comments; commenting or replying on a deleted
+post, replying under a deleted comment, and voting on a deleted post or comment are `409`. The thread of a deleted post is
+still readable. Delete is by the author only (a moderator role comes later); repeating it is a `204` that changes nothing.
+
+The search consumer routes on the outbox `event_type`, which the publisher sends as the `event-type` record header:
+`post.created` and `post.updated` embed and upsert the point, `post.deleted` removes it (deleting a missing point is fine).
+A record without the header counts as `post.created`; an unknown type is dead-lettered.
 
 ## The hot feed
 
@@ -360,11 +386,13 @@ the target-row lock or turning the delta into a blind `+1` makes them fail.
 - Refresh tokens, OAuth, email verification, roles
 - **Login rate limiting or lockout.** A password can be guessed at BCrypt speed; a real deployment would put a limiter
   (per IP and per account) in front of `/api/auth/login`.
-- Community creation (communities are seeded by a migration), moderation, uploads, markdown, notifications
+- **Roles and moderators, private communities, joining and membership** (create and delete of a community is in, with a single
+  owner; everything else about who may do what inside it is Phase 4), moderation, uploads, markdown, notifications
 - Comment depth past one reply, comment paging beyond the first 200 top-level comments
 - The search endpoint, the search screen and the FULLTEXT fallback (next checkpoint); a reindex endpoint; OpenAI embeddings (stub profile only)
 - Cursor pagination, a stored hot score, cache invalidation on votes, caching of any page other than page 0 at size 20
-- Editing or deleting posts and comments
+- Editing posts and comments (deleting is in; there is no edit, no restore and no hard delete)
+- Renaming a username, or changing a community's slug, name or owner
 
 ## Spring Boot 4 / Spring Security 7 differences that bit
 

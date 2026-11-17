@@ -46,6 +46,8 @@ class IndexingConsumerConfig {
         ExponentialBackOff backOff = new ExponentialBackOff(properties.backoff().initial().toMillis(), properties.backoff().multiplier());
         backOff.setMaxInterval(properties.backoff().max().toMillis());
         DefaultErrorHandler handler = new DefaultErrorHandler(recoverer, backOff);
+        // not bad bytes (the deserializer step handles those) but a record that can never be processed
+        handler.addNotRetryableExceptions(PoisonEventException.class);
         handler.setCommitRecovered(true);
         return handler;
     }

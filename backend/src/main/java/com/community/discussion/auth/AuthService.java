@@ -15,6 +15,7 @@ public class AuthService {
     /** MySQL error code for a duplicate key (ER_DUP_ENTRY). */
     private static final int MYSQL_DUPLICATE_ENTRY = 1062;
     private static final String EMAIL_UNIQUE_KEY = "uq_users_email";
+    private static final String USERNAME_UNIQUE_KEY = "uq_users_username";
 
     private final UserRepository users;
     private final PasswordEncoder passwordEncoder;
@@ -37,13 +38,16 @@ public class AuthService {
      * {@link EmailAlreadyRegisteredException} (409), never a 500. BCrypt runs before the insert,
      * outside any transaction.
      */
-    public User register(String normalizedEmail, String rawPassword) {
-        User user = new User(normalizedEmail, passwordEncoder.encode(rawPassword), clock.instant());
+    public User register(String normalizedEmail, String username, String rawPassword) {
+        User user = new User(normalizedEmail, username, passwordEncoder.encode(rawPassword), clock.instant());
         try {
             return users.saveAndFlush(user);
         } catch (DataIntegrityViolationException e) {
-            if (isDuplicateEmail(e)) {
+            if (isDuplicateKey(e, EMAIL_UNIQUE_KEY)) {
                 throw new EmailAlreadyRegisteredException();
+            }
+            if (isDuplicateKey(e, USERNAME_UNIQUE_KEY)) {
+                throw new UsernameTakenException();
             }
             throw e;
         }
@@ -64,10 +68,10 @@ public class AuthService {
         return tokens.issue(user.getId());
     }
 
-    private static boolean isDuplicateEmail(Throwable error) {
+    private static boolean isDuplicateKey(Throwable error, String keyName) {
         for (Throwable t = error; t != null; t = t.getCause()) {
             if (t instanceof SQLException sql && sql.getErrorCode() == MYSQL_DUPLICATE_ENTRY
-                    && sql.getMessage() != null && sql.getMessage().contains(EMAIL_UNIQUE_KEY)) {
+                    && sql.getMessage() != null && sql.getMessage().contains(keyName)) {
                 return true;
             }
             if (t.getCause() == t) {

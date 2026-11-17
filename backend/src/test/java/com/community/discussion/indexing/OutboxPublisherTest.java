@@ -40,10 +40,14 @@ class OutboxPublisherTest extends AbstractIntegrationTest {
     }
 
     private long insertRow(long aggregateId, boolean published, Instant createdAt) {
+        return insertRow(aggregateId, published, createdAt, "post.created");
+    }
+
+    private long insertRow(long aggregateId, boolean published, Instant createdAt, String eventType) {
         var keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
         jdbc.sql("INSERT INTO outbox (aggregate_id, event_type, payload, created_at, published) "
-                        + "VALUES (:a, 'post.created', :p, :c, :pub)")
-                .param("a", aggregateId).param("p", "{\"postId\": " + aggregateId + "}")
+                        + "VALUES (:a, :type, :p, :c, :pub)")
+                .param("a", aggregateId).param("type", eventType).param("p", "{\"postId\": " + aggregateId + "}")
                 .param("c", LocalDateTime.ofInstant(createdAt, ZoneOffset.UTC)).param("pub", published ? 1 : 0)
                 .update(keys);
         return keys.getKey().longValue();
@@ -57,14 +61,16 @@ class OutboxPublisherTest extends AbstractIntegrationTest {
     private static class StubSender implements RecordSender {
         final Set<String> acked;
         final List<String> sentKeys = new CopyOnWriteArrayList<>();
+        final List<String> sentTypes = new CopyOnWriteArrayList<>();
 
         StubSender(Set<String> acked) {
             this.acked = acked;
         }
 
         @Override
-        public CompletableFuture<?> send(String key, String value) {
+        public CompletableFuture<?> send(String eventType, String key, String value) {
             sentKeys.add(key);
+            sentTypes.add(eventType);
             return acked.contains(key)
                     ? CompletableFuture.completedFuture("ack")
                     : CompletableFuture.failedFuture(new IllegalStateException("broker did not acknowledge " + key));
@@ -79,7 +85,8 @@ class OutboxPublisherTest extends AbstractIntegrationTest {
     void onlyTheRowsTheBrokerAcknowledgedAreMarkedPublishedAndTheOthersAreRetried() {
         List<Long> ids = new ArrayList<>();
         for (long aggregate = 1; aggregate <= 5; aggregate++) {
-            ids.add(insertRow(aggregate, false, Instant.now()));
+            // row 3 is a delete event: the event type must travel with the record
+            ids.add(insertRow(aggregate, false, Instant.now(), aggregate == 3 ? "post.deleted" : "post.created"));
         }
         StubSender partial = new StubSender(Set.of("2", "4"));
 
@@ -87,6 +94,7 @@ class OutboxPublisherTest extends AbstractIntegrationTest {
 
         assertThat(marked).isEqualTo(2);
         assertThat(partial.sentKeys).containsExactly("1", "2", "3", "4", "5"); // key = the post id, in id order
+        assertThat(partial.sentTypes).containsExactly("post.created", "post.created", "post.deleted", "post.created", "post.created");
         assertThat(ids.stream().filter(this::isPublished).toList()).containsExactly(ids.get(1), ids.get(3));
         assertThat(ids.stream().filter(id -> !isPublished(id)).toList()).containsExactly(ids.get(0), ids.get(2), ids.get(4));
 

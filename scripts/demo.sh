@@ -47,6 +47,7 @@ expect_status() { # label expected
 }
 
 EMAIL="demo-$RANDOM$RANDOM@example.com"
+USERNAME="demo_$RANDOM$RANDOM"   # 3 to 20 characters: letters, digits, underscore, hyphen
 PASSWORD="correct horse battery"
 
 step "0. API is up"
@@ -55,9 +56,10 @@ expect_status "health" 200
 info "status: $(jq -r .status <<<"$BODY")"
 
 step "1. Register a new user"
-call POST /api/auth/register "" "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p}')"
-expect_status "register $EMAIL" 201
+call POST /api/auth/register "" "$(jq -nc --arg e "$EMAIL" --arg u "$USERNAME" --arg p "$PASSWORD" '{email:$e,username:$u,password:$p}')"
+expect_status "register $EMAIL as u/$USERNAME" 201
 USER_ID="$(jq -r .id <<<"$BODY")"
+expect_eq "registered username" "$(jq -r .username <<<"$BODY")" "$USERNAME"
 info "user id $USER_ID, createdAt $(jq -r .createdAt <<<"$BODY")"
 
 step "2. Log in"
@@ -78,6 +80,7 @@ call POST "/api/communities/$SLUG/posts" "$TOKEN" '{"title":"Demo: why is my fee
 expect_status "create post" 201
 POST_ID="$(jq -r .id <<<"$BODY")"
 expect_eq "post author is the caller (from the token)" "$(jq -r .authorId <<<"$BODY")" "$USER_ID"
+expect_eq "post authorName is the username" "$(jq -r .authorName <<<"$BODY")" "$USERNAME"
 expect_eq "new post score" "$(jq -r .score <<<"$BODY")" "0"
 info "post id $POST_ID"
 
@@ -151,6 +154,23 @@ expect_status "thread with a token" 200
 expect_eq "myVote on the post" "$(jq -r .post.myVote <<<"$BODY")" "1"
 expect_eq "myVote on the comment (I did not vote on it)" "$(jq -r '.comments[0].myVote' <<<"$BODY")" "0"
 expect_eq "myVote on the reply" "$(jq -r '.comments[0].replies[0].myVote' <<<"$BODY")" "0"
+
+step "14. Delete the post (soft delete): the thread keeps the title and the comments, hides the body and the author"
+call DELETE "/api/posts/$POST_ID" "$TOKEN"
+expect_status "delete post" 204
+call DELETE "/api/posts/$POST_ID" "$TOKEN"
+expect_status "delete it again (idempotent)" 204
+call GET "/api/posts/$POST_ID"
+expect_status "thread of a deleted post" 200
+expect_eq "post.deleted" "$(jq -r .post.deleted <<<"$BODY")" "true"
+expect_eq "post.body" "$(jq -r .post.body <<<"$BODY")" "null"
+expect_eq "post.authorName" "$(jq -r .post.authorName <<<"$BODY")" "null"
+expect_eq "post.authorId" "$(jq -r .post.authorId <<<"$BODY")" "null"
+expect_eq "post.title is kept" "$(jq -r .post.title <<<"$BODY")" "Demo: why is my feed slow?"
+expect_eq "the comment is still there" "$(jq -r '.comments | length' <<<"$BODY")" "1"
+info "$(jq -c '{deleted: .post.deleted, title: .post.title, body: .post.body, authorName: .post.authorName}' <<<"$BODY")"
+call POST "/api/posts/$POST_ID/comments" "$TOKEN" '{"body":"too late"}'
+expect_status "commenting on a deleted post" 409
 
 printf '\n'
 if [ "$FAILURES" -eq 0 ]; then

@@ -56,6 +56,11 @@ public class PostIndexer {
         qdrant.upsert(post.postId(), vector);
     }
 
+    /** The post was deleted: forget it. No embedding is involved, so the breaker is not either. */
+    public void forget(long postId) {
+        qdrant.delete(postId);
+    }
+
     private float[] embed(String text) {
         try {
             return breaker.executeCallable(() ->

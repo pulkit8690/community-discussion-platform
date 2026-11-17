@@ -2,6 +2,8 @@ package com.community.discussion.community;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.Immutable;
@@ -18,6 +20,7 @@ import java.time.Instant;
 public class Community {
 
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @Column(name = "slug", nullable = false, length = 50)
@@ -32,8 +35,25 @@ public class Community {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /** NULL for the seeded communities, which therefore can never be deleted through the API. */
+    @Column(name = "owner_id")
+    private Long ownerId;
+
+    /** Soft delete. Set by plain SQL; the row (and so the slug) is kept forever. */
+    @Column(name = "deleted_at", insertable = false, updatable = false)
+    private Instant deletedAt;
+
     protected Community() {
         // for JPA
+    }
+
+    /** A new user-created community; only the insert is ever written through JPA. */
+    public Community(String slug, String name, String description, Long ownerId, Instant createdAt) {
+        this.slug = slug;
+        this.name = name;
+        this.description = description;
+        this.ownerId = ownerId;
+        this.createdAt = createdAt;
     }
 
     public Long getId() {
@@ -54,5 +74,17 @@ public class Community {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public Long getOwnerId() {
+        return ownerId;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
     }
 }

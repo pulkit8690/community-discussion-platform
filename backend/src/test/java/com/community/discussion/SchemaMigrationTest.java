@@ -34,13 +34,14 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
     // ---- migrations -------------------------------------------------------------------------
 
     @Test
-    void sevenMigrationsAreAppliedInOrder() {
+    void eightMigrationsAreAppliedInOrder() {
         MigrationInfo[] applied = flyway.info().applied();
-        assertThat(applied).hasSize(7);
+        assertThat(applied).hasSize(8);
         assertThat(Arrays.stream(applied).map(m -> m.getVersion().getVersion()))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8");
         assertThat(Arrays.stream(applied).map(MigrationInfo::getDescription))
-                .containsExactly("users", "communities", "seed communities", "posts", "comments", "votes", "outbox");
+                .containsExactly("users", "communities", "seed communities", "posts", "comments", "votes", "outbox",
+                        "usernames soft delete community owner");
         assertThat(Arrays.stream(applied).allMatch(m -> m.getState().isApplied())).isTrue();
         assertThat(flyway.info().pending()).isEmpty();
     }
@@ -57,7 +58,7 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 
     @Test
     void communitiesAreSeeded() {
-        List<String> slugs = jdbc.sql("SELECT slug FROM communities ORDER BY slug").query(String.class).list();
+        List<String> slugs = jdbc.sql("SELECT slug FROM communities WHERE owner_id IS NULL ORDER BY slug").query(String.class).list();
         assertThat(slugs).containsExactly("ai-search", "databases", "java", "messaging", "spring-boot");
     }
 
@@ -67,14 +68,16 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
     void usersIndexes() {
         assertThat(indexes("users")).containsExactlyInAnyOrder(
                 "PRIMARY unique BTREE (id)",
-                "uq_users_email unique BTREE (email)");
+                "uq_users_email unique BTREE (email)",
+                "uq_users_username unique BTREE (username)");
     }
 
     @Test
     void communitiesIndexes() {
         assertThat(indexes("communities")).containsExactlyInAnyOrder(
                 "PRIMARY unique BTREE (id)",
-                "uq_communities_slug unique BTREE (slug)");
+                "uq_communities_slug unique BTREE (slug)",
+                "idx_communities_owner non-unique BTREE (owner_id)");
     }
 
     @Test
@@ -177,7 +180,7 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
     void createdAtKeepsMilliseconds() {
         LocalDateTime t = LocalDateTime.of(2026, 1, 2, 3, 4, 5, 123_000_000);
         KeyHolder kh = new GeneratedKeyHolder();
-        jdbc.sql("INSERT INTO users (email, password_hash, created_at) VALUES (:e, 'x', :t)")
+        jdbc.sql("INSERT INTO users (email, username, password_hash, created_at) VALUES (:e, SUBSTRING(REPLACE(UUID(), '-', ''), 1, 18), 'x', :t)")
                 .param("e", uniqueEmail()).param("t", t).update(kh);
         long id = kh.getKey().longValue();
         LocalDateTime back = jdbc.sql("SELECT created_at FROM users WHERE id = :id").param("id", id)
@@ -222,7 +225,7 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 
     private long insertUser(String email) {
         KeyHolder kh = new GeneratedKeyHolder();
-        jdbc.sql("INSERT INTO users (email, password_hash, created_at) VALUES (:e, 'hash', :t)")
+        jdbc.sql("INSERT INTO users (email, username, password_hash, created_at) VALUES (:e, SUBSTRING(REPLACE(UUID(), '-', ''), 1, 18), 'hash', :t)")
                 .param("e", email).param("t", LocalDateTime.of(2026, 1, 1, 0, 0)).update(kh);
         return kh.getKey().longValue();
     }

@@ -8,6 +8,10 @@ import java.util.concurrent.CompletableFuture;
  */
 public interface RecordSender {
 
-    /** The returned future completes normally only once the broker has acknowledged the record. */
-    CompletableFuture<?> send(String key, String value);
+    /**
+     * @param eventType the outbox event_type (post.created, post.updated, post.deleted); it travels as a record header
+     *                  so the consumer can route without parsing the payload
+     * @return a future that completes normally only once the broker has acknowledged the record
+     */
+    CompletableFuture<?> send(String eventType, String key, String value);
 }

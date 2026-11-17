@@ -1,10 +1,12 @@
 package com.community.discussion.comment;
 
 import com.community.discussion.auth.CurrentUser;
+import com.community.discussion.user.UserDirectory;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -15,22 +17,33 @@ import org.springframework.web.bind.annotation.RestController;
 public class CommentController {
 
     private final CommentService comments;
+    private final UserDirectory users;
 
-    public CommentController(CommentService comments) {
+    public CommentController(CommentService comments, UserDirectory users) {
         this.comments = comments;
+        this.users = users;
     }
 
     @PostMapping("/api/posts/{postId}/comments")
     @ResponseStatus(HttpStatus.CREATED)
     public CommentResponse comment(@PathVariable long postId, @AuthenticationPrincipal Jwt jwt,
                                    @Valid @RequestBody CreateCommentRequest request) {
-        return CommentResponse.from(comments.addComment(postId, CurrentUser.id(jwt), request.body()));
+        long userId = CurrentUser.id(jwt);
+        return CommentResponse.from(comments.addComment(postId, userId, request.body()), users.usernameOf(userId));
     }
 
     @PostMapping("/api/comments/{commentId}/replies")
     @ResponseStatus(HttpStatus.CREATED)
     public CommentResponse reply(@PathVariable long commentId, @AuthenticationPrincipal Jwt jwt,
                                  @Valid @RequestBody CreateCommentRequest request) {
-        return CommentResponse.from(comments.addReply(commentId, CurrentUser.id(jwt), request.body()));
+        long userId = CurrentUser.id(jwt);
+        return CommentResponse.from(comments.addReply(commentId, userId, request.body()), users.usernameOf(userId));
+    }
+
+    /** Author only. 204 whether the comment was just deleted or already was; 403 for someone else's; 404 if unknown. */
+    @DeleteMapping("/api/comments/{commentId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable long commentId, @AuthenticationPrincipal Jwt jwt) {
+        comments.delete(commentId, CurrentUser.id(jwt));
     }
 }

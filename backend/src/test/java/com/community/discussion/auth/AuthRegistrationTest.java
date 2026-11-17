@@ -207,7 +207,7 @@ class AuthRegistrationTest extends AbstractAuthTest {
     @Test
     void registrationNeedsNoCsrfTokenBecauseTheApiIsStateless() throws Exception {
         mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON)
-                        .content(json(uniqueEmail(), PASSWORD)))
+                        .content(registerJson(uniqueEmail(), uniqueUsername(), PASSWORD)))
                 .andExpect(status().isCreated());
     }
 
