@@ -1,10 +1,14 @@
 name: community-discussion
 
 # Profiles:
-#   core = MySQL + Redis       (Weeks 1-2: run the API from your IDE or `./mvnw spring-boot:run`)
-#   full = core + Qdrant + Redpanda (Week 3 adds the api and web images)
+#   core = MySQL + Redis       (develop: run the API from your IDE or `./mvnw spring-boot:run`)
+#   full = core + Qdrant + Redpanda + the api and web images   (the whole product in containers)
 #
 #   docker compose --profile core up -d --wait
+#   export JWT_SECRET="$(head -c 48 /dev/urandom | base64 | tr -d '\n')"      # required by the api
+#   docker compose --profile full up --build -d --wait                       # web on http://localhost:8081
+#
+# Memory: every service has a limit (mem_limit) that adds up to about 3 GB, sized for the 4 GB WSL2 cap in the README.
 #
 # All values below are local-dev defaults. Override them with a .env file (see .env.example).
 
@@ -21,6 +25,10 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
       - --default-time-zone=+00:00
+      # small footprint for a laptop: a modest buffer pool and no performance_schema (which alone costs ~200 MB)
+      - --innodb-buffer-pool-size=128M
+      - --performance-schema=OFF
+    mem_limit: 512m
     ports:
       - "${DB_PORT:-3306}:3306"
     volumes:
@@ -36,6 +44,7 @@ services:
     image: redis:7.4
     profiles: ["core", "full"]
     # A cache only: bounded memory, evict the least recently used keys, no persistence.
+    mem_limit: 96m
     command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru", "--save", "", "--appendonly", "no"]
     ports:
       - "${REDIS_PORT:-6379}:6379"
@@ -45,10 +54,10 @@ services:
       timeout: 3s
       retries: 10
 
-  # --- full profile: Qdrant + Redpanda for the indexing pipeline ---
-  # The API itself still runs from your shell (an api image comes later). To feed these two, start it with
+  # --- full profile: Qdrant + Redpanda for the indexing pipeline, then the api and web images ---
+  # Running the API from your shell instead? Start it with
   #   SEARCH_INDEXING_ENABLED=true SPRING_PROFILES_ACTIVE=local
-  # (and the model files from scripts/fetch-model.sh). Without the flag the API ignores them entirely.
+  # (and the model files from scripts/fetch-model.sh). Without the flag the API ignores Qdrant and Redpanda entirely.
 
   qdrant:
     # Pinned to the client's 1.18 line (Spring AI 2.0.2 ships client 1.18.0; 1.20.2 warns).
@@ -59,6 +68,13 @@ services:
       - "6334:6334"
     volumes:
       - qdrant-data:/qdrant/storage
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
 
   redpanda:
     image: docker.redpanda.com/redpandadata/redpanda:v26.2.7
@@ -80,6 +96,69 @@ services:
       - "19092:19092"
     volumes:
       - redpanda-data:/var/lib/redpanda/data
+    mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: community-discussion/api:local
+    profiles: ["full"]
+    depends_on:
+      mysql: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      qdrant: {condition: service_healthy}
+      redpanda: {condition: service_healthy}
+    environment:
+      DB_URL: "jdbc:mysql://mysql:3306/community?connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
+      DB_USERNAME: ${DB_USERNAME:-community}
+      DB_PASSWORD: ${DB_PASSWORD:-community}
+      REDIS_HOST: redis
+      KAFKA_BOOTSTRAP_SERVERS: redpanda:9092
+      QDRANT_HOST: qdrant
+      QDRANT_GRPC_PORT: "6334"
+      # required: the app refuses to start without a secret of at least 32 bytes (see .env.example)
+      JWT_SECRET: ${JWT_SECRET:-}
+      # optional: enables POST /api/admin/reindex and /actuator/metrics (header X-Admin-Key)
+      ADMIN_KEY: ${ADMIN_KEY:-}
+      SEARCH_RELATIVE_CUT: ${SEARCH_RELATIVE_CUT:-0.6}
+      CORS_ALLOWED_ORIGIN: http://localhost:${WEB_PORT:-8081}
+    ports:
+      - "${API_PORT:-8080}:8080"
+    mem_limit: 1100m
+    healthcheck:
+      # the JRE image has no curl: a bash TCP request is enough
+      test:
+        - CMD-SHELL
+        - |
+          bash -c "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /actuator/health HTTP/1.0\r\n\r\n' >&3 && grep -q UP <&3"
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 40s
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: community-discussion/web:local
+    profiles: ["full"]
+    depends_on:
+      api: {condition: service_healthy}
+    ports:
+      - "${WEB_PORT:-8081}:80"
+    mem_limit: 48m
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
 
 volumes:
   mysql-data:

@@ -24,6 +24,8 @@
         <springdoc.version>3.2.0</springdoc.version>
         <!-- Week 3 (indexing): versions verified in the Week 0 spikes and on Maven Central -->
         <spring-ai.version>2.0.2</spring-ai.version>
+        <onnxruntime.version>1.21.1</onnxruntime.version>
+        <djl.version>0.36.0</djl.version>
         <resilience4j.version>2.4.0</resilience4j.version>
         <!-- the Qdrant Java client that Spring AI 2.0.2 itself ships; the server image is pinned to v1.18.3 to match -->
         <qdrant-client.version>1.18.0</qdrant-client.version>
@@ -86,10 +88,27 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-kafka</artifactId>
         </dependency>
-        <!-- The core module, NOT the starter: no auto-configuration, the model bean is built by hand under the local profile -->
+        <!-- Only the EmbeddingModel interface of Spring AI; the model itself is OnnxSentenceEmbeddingModel (ONNX Runtime + the
+             DJL tokenizer, versions as resolved by spring-ai-transformers 2.0.2). spring-ai-transformers pulls the PyTorch engine
+             (about 430 MB of natives downloaded on first use), so it is test-scoped only, to compare vectors in the onnx tests. -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-model</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.microsoft.onnxruntime</groupId>
+            <artifactId>onnxruntime</artifactId>
+            <version>${onnxruntime.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>ai.djl.huggingface</groupId>
+            <artifactId>tokenizers</artifactId>
+            <version>${djl.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-transformers</artifactId>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.qdrant</groupId>

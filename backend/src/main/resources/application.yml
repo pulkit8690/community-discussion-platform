@@ -90,4 +90,5 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # metrics is exposed but PROTECTED: the security chain requires the X-Admin-Key header (401 otherwise)
+        include: health,info,metrics

@@ -16,7 +16,7 @@ jobs:
   backend:
     name: Backend (build + Testcontainers tests)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         working-directory: backend
@@ -30,7 +30,8 @@ jobs:
           cache: maven
           cache-dependency-path: backend/pom.xml
 
-      # Testcontainers starts mysql:8.4 on the runner's Docker.
+      # Testcontainers starts mysql:8.4, Redis, Redpanda and Qdrant v1.18.3 on the runner's Docker.
+      # The real-ONNX tests are tagged "onnx" and excluded here (they need the 90 MB model).
       - name: Build and test
         run: ./mvnw -B -ntp verify
 
@@ -41,3 +42,51 @@ jobs:
           name: surefire-reports
           path: backend/target/surefire-reports/
           if-no-files-found: ignore
+
+  frontend:
+    name: Frontend (ng test + ng build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      # Angular 22 needs Node ^24.15 (24.14 does not work): "24" resolves to the newest 24.x
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+      - name: Unit tests (Vitest)
+        run: npx ng test --watch=false
+      - name: Production build
+        run: npx ng build
+
+  images:
+    name: Docker images (build, size budget)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      # The API image bakes in the ONNX model (SHA-256 verified by scripts/fetch-model.sh) and the tokenizer natives.
+      # Budget from the plan: 1.2 GB. The build needs no credentials; nothing is pushed.
+      - name: Build the API image
+        run: docker build -f backend/Dockerfile -t community-discussion/api:ci .
+      - name: Build the web image
+        run: docker build -f frontend/Dockerfile -t community-discussion/web:ci .
+      - name: Check the size budget
+        run: |
+          for image in api web; do
+            bytes=$(docker image inspect "community-discussion/$image:ci" --format '{{.Size}}')
+            echo "$image image: $((bytes / 1024 / 1024)) MB"
+          done
+          api_bytes=$(docker image inspect community-discussion/api:ci --format '{{.Size}}')
+          if [ "$api_bytes" -gt $((1200 * 1024 * 1024)) ]; then
+            echo "API image is over the 1.2 GB budget" >&2
+            exit 1
+          fi

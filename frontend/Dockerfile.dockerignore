@@ -1,0 +1,9 @@
+**/node_modules
+frontend/dist
+frontend/.angular
+backend
+.git
+spikes
+docs
+e2e
+models

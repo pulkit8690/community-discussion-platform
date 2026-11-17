@@ -3,7 +3,6 @@ package com.community.discussion.indexing;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.beans.factory.InitializingBean;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -30,7 +29,6 @@ class OnnxEmbeddingTest {
     @Test
     void theRealModelGives384DimensionalVectorsThatRankAParaphraseAboveAnUnrelatedText() throws Exception {
         EmbeddingModel model = new LocalEmbeddingConfig().localEmbeddingModel(modelDir());
-        ((InitializingBean) model).afterPropertiesSet(); // Spring does this for a bean; here we are the container
 
         float[] query = model.embed("how do I cache a feed");
         float[] paraphrase = model.embed("Stale pages and TTLs: keeping a ranked list fast with Redis. We hold the first page for 45 seconds.");
@@ -45,6 +43,28 @@ class OnnxEmbeddingTest {
         String longPost = "Why is my feed slow? " + "Hot ranking is computed in SQL at query time and the cache protects page one. ".repeat(125);
         assertThat(longPost.length()).isGreaterThan(9_000);
         assertThat(model.embed(longPost)).as("a very long text").hasSize(384);
+    }
+
+    /**
+     * The application embeds with OnnxSentenceEmbeddingModel (pooling in plain Java, no PyTorch engine). Spring AI's own
+     * TransformersEmbeddingModel is the reference: same model file, same tokenizer, so the vectors must agree.
+     */
+    @Test
+    void ourModelProducesTheSameVectorsAsSpringAiTransformers() throws Exception {
+        EmbeddingModel ours = new LocalEmbeddingConfig().localEmbeddingModel(modelDir());
+        java.nio.file.Path dir = Path.of(modelDir(), "all-MiniLM-L6-v2").toAbsolutePath();
+        org.springframework.ai.transformers.TransformersEmbeddingModel reference = new org.springframework.ai.transformers.TransformersEmbeddingModel();
+        reference.setModelResource(dir.resolve("model.onnx").toUri().toString());
+        reference.setTokenizerResource(dir.resolve("tokenizer.json").toUri().toString());
+        reference.setDisableCaching(true);
+        reference.afterPropertiesSet();
+
+        String longPost = "Why is my feed slow? " + "Hot ranking is computed in SQL at query time and the cache protects page one. ".repeat(125);
+        for (String text : new String[]{"how do I cache a feed", "Sourdough starter troubleshooting: why it smells like acetone.", "x", longPost}) {
+            double similarity = cosine(ours.embed(text), reference.embed(text));
+            System.out.printf("cosine(ours, spring-ai) for %d characters: %.6f%n", text.length(), similarity);
+            assertThat(similarity).as(text.substring(0, Math.min(30, text.length()))).isGreaterThan(0.9999);
+        }
     }
 
     private static double cosine(float[] a, float[] b) {

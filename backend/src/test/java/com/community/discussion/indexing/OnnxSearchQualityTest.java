@@ -3,7 +3,6 @@ package com.community.discussion.indexing;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.embedding.EmbeddingModel;
-import org.springframework.beans.factory.InitializingBean;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -41,7 +40,6 @@ class OnnxSearchQualityTest {
     @Test
     void theRightPostRanksFirstForParaphrasedQueriesAndTheMarginIsReported() throws Exception {
         EmbeddingModel model = new LocalEmbeddingConfig().localEmbeddingModel(modelDir());
-        ((InitializingBean) model).afterPropertiesSet();
         Map<String, float[]> vectors = new LinkedHashMap<>();
         POSTS.forEach((key, text) -> vectors.put(key, model.embed(text)));
 

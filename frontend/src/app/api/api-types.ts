@@ -160,6 +160,29 @@ export interface PostDetailResponse {
   comments: ThreadComment[];
 }
 
+// ---- search -------------------------------------------------------------------------------------
+
+export interface SearchResult {
+  id: number;
+  title: string;
+  /** The first 200 characters of the body. */
+  bodyPreview: string;
+  /** The post's vote score (as in the feed), not the match score. */
+  score: number;
+  communitySlug: string;
+  authorName: string;
+  createdAt: string;
+  commentCount: number;
+  /** Cosine similarity on the vector path, MySQL relevance on the keyword fallback (not comparable). */
+  similarity: number;
+}
+
+export interface SearchResponse {
+  results: SearchResult[];
+  /** 'vector' (semantic) or 'fulltext' (keyword fallback when the model, the breaker or Qdrant is unavailable). */
+  servedBy: 'vector' | 'fulltext';
+}
+
 // ---- votes --------------------------------------------------------------------------------------
 
 /** 1 up, -1 down, 0 remove my vote. Sent as a JSON number, never a string (see the note at the top). */

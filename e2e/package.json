@@ -1,0 +1,12 @@
+{
+  "name": "community-discussion-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Real-browser end-to-end flows (playwright-core driving the installed Chrome). See e2e/README.md.",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.65.1"
+  }
+}

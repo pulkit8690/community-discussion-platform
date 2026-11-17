@@ -29,7 +29,9 @@ fetch() { # url, file, expected sha256
     return
   fi
   echo "downloading $(basename "$file") ..."
-  curl -fL --progress-bar --retry 3 --retry-delay 2 -o "$file.part" "$url"
+  # a progress bar only on a terminal (in a container build it would flood the log); a stalled transfer is abandoned and retried
+  local progress=(-sS); [ -t 2 ] && progress=(--progress-bar)
+  curl -fL "${progress[@]}" --retry 3 --retry-delay 2 --connect-timeout 20 --speed-limit 50000 --speed-time 30 -o "$file.part" "$url"
   local actual
   actual="$(sha256_of "$file.part")"
   if [ "$actual" != "$expected" ]; then

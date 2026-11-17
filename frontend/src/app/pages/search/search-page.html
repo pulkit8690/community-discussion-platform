@@ -1,0 +1,41 @@
+<h1>Search</h1>
+
+@if (tooShort()) {
+  <p class="muted" data-testid="search-hint">Type at least 2 characters in the box above to search posts.</p>
+} @else if (errorView(); as e) {
+  <div class="alert" role="alert"><p>{{ e.summary }}</p></div>
+  <button class="btn btn--quiet" type="button" (click)="search.reload()">Try again</button>
+} @else if (search.hasValue()) {
+  @let r = search.value();
+  <p class="search-summary">
+    <span data-testid="search-count">{{ r.results.length }} {{ r.results.length === 1 ? 'result' : 'results' }} for <strong>{{ query() }}</strong></span>
+    @if (r.servedBy === 'vector') {
+      <span class="badge" data-testid="served-by" title="Matched by meaning, using embeddings">semantic</span>
+    } @else {
+      <span class="badge badge--fallback" data-testid="served-by" title="Semantic search is unavailable right now, so these are matched on the words you typed">keyword fallback</span>
+    }
+  </p>
+
+  @if (r.results.length === 0) {
+    <div class="empty" data-testid="search-empty">
+      <p><strong>Nothing found.</strong></p>
+      <p class="muted">Try different or fewer words. Very short words are ignored by the keyword search.</p>
+    </div>
+  } @else {
+    <ol class="results" aria-label="Search results">
+      @for (item of r.results; track item.id) {
+        <li class="result">
+          <h2 class="result__title"><a [routerLink]="['/posts', item.id]">{{ item.title }}</a></h2>
+          <p class="result__preview">{{ previewText(item.bodyPreview) }}</p>
+          <p class="result__meta">
+            <a [routerLink]="['/c', item.communitySlug]">c/{{ item.communitySlug }}</a> · u/{{ item.authorName }} ·
+            <app-time-ago [iso]="item.createdAt" /> · {{ item.score }} {{ item.score === 1 ? 'point' : 'points' }} ·
+            {{ item.commentCount }} {{ item.commentCount === 1 ? 'comment' : 'comments' }}
+          </p>
+        </li>
+      }
+    </ol>
+  }
+} @else {
+  <p class="muted" role="status">Searching…</p>
+}

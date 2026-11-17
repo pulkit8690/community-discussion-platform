@@ -1,12 +1,75 @@
 # Community Discussion Platform
 
-A Reddit-style discussion platform in one monorepo: communities, posts, two-level comments, votes and a hot-ranked feed.
-Backend: Spring Boot 4.1 (Java 21), MySQL 8.4, Flyway, Spring Security 7 with stateless JWT; Redis, Redpanda and Qdrant are
-in Compose for the next weeks. Planned: the semantic search endpoint and screen with a MySQL
-FULLTEXT fallback (Week 3).
-Everything below is what exists **today (Week 3, checkpoint 11: posts are published from the outbox and indexed into Qdrant; there is no search endpoint yet)**; anything not built yet is marked *planned*.
+A Reddit-style discussion platform in one monorepo, built to be run, read and defended: communities (create and delete,
+with an owner), posts, two-level comments, votes, a hot-ranked feed, soft deletes, **semantic search with a keyword
+fallback**, and an Angular app on top. Spring Boot 4.1 (Java 21), MySQL 8.4, Redis, Redpanda, Qdrant, a local ONNX
+embedding model and Angular 22, all of it running in containers on an 8 GB laptop with WSL2 capped at 4 GB
+(the whole stack idles at about 1 GiB and peaks at about 1.2 GiB under load, see "Measured performance").
 
-## Run it
+![The feed](docs/screenshots/feed.png)
+![Semantic search: a paraphrase finds a post that has none of the words](docs/screenshots/search-semantic.png)
+
+## Quick start: the whole product in containers
+
+You need **Docker** (Compose v2), about 3 GB of free memory for it, and free ports 8081 (web), 8080 (API), 3306, 6379,
+6333/6334 and 19092. Nothing else: Java, Maven and Node are only needed to develop (the images build everything).
+
+```bash
+export JWT_SECRET="$(head -c 48 /dev/urandom | base64 | tr -d '\n')"   # required, 32 bytes or more
+export ADMIN_KEY=demo-key                                             # optional: reindex + /actuator/metrics
+docker compose --profile full up --build -d --wait                    # first build downloads the model, later runs are instant
+bash scripts/seed.sh                                                  # about 90 posts through the API (needs curl and jq)
+```
+
+Open <http://localhost:8081>. Windows cmd: `set JWT_SECRET=<32+ characters>` instead of the export. The first `--build` takes
+several minutes (Maven dependencies, the Angular build, the 90 MB model with its SHA-256 check); the stack then starts in about
+75 seconds. Stop with `docker compose --profile full down` (add `-v` to forget the data).
+
+Then try: search **how do I cache a feed** (a post that never uses those words comes up), stop Qdrant with
+`docker pause <project>-qdrant-1` and search again (the badge turns to *keyword fallback*), and see
+[docs/demo-script.md](docs/demo-script.md) for the 60-second walkthrough and `scripts/demo.sh` for the API one.
+
+## Architecture
+
+```
+ Browser: Angular 22 (nginx container, /api proxied, SPA fallback)
+        |  JWT bearer token, no cookies
+        v
+ Spring Boot API (-Xmx768m, ONNX embedding model in this JVM) ------------- Redis
+   auth . communities . posts . comments . votes . feed . search . admin        feed page 0 / size 20 / TTL 45 s,
+        |                    |                                                    evicted AFTER_COMMIT on create/delete
+        |                    |  search: embed query (breaker "search-embedding", 2 s)
+        |                    |          -> Qdrant top 30 -> hydrate from MySQL through ONE visibility predicate
+        |                    |          -> relative cut -> 10      (any failure: MySQL FULLTEXT, servedBy = fulltext)
+        |  post + outbox row, ONE transaction
+        v
+     MySQL 8.4  <---------- reindex (POST /api/admin/reindex, X-Admin-Key): rebuilds Qdrant from posts
+        |
+        |  outbox publisher: SKIP LOCKED, batch 100, acks=all + idempotent, marks only acked rows
+        v
+   Redpanda topic post.created (+ .dlq for poison)
+        |  event-type header: post.created / post.updated -> upsert, post.deleted -> delete the point
+        v
+   embedding consumer, breaker "embedding-indexer" (listener PAUSED, not sleeping, while it or Qdrant is down)
+        v
+     Qdrant  point id = UUID.nameUUIDFromBytes("post:" + id), collection posts_local_384 (384 dimensions, cosine)
+```
+
+A post is visible in the feed and thread the moment its transaction commits and reaches the vector index within a second or
+two (indexing lag is accepted and documented, see "Search").
+
+### Failure modes
+
+| Down | What the user sees | What happens |
+|---|---|---|
+| Redis | feed a little slower, votes fine | cache errors are caught, MySQL is read; with Redis stopped a feed request costs about 13 ms, a frozen Redis one command timeout (215 to 250 ms); `/actuator/health` stays UP |
+| Embedding model (error, timeout) or `search-embedding` breaker OPEN | search still answers, badge says *keyword fallback* | MySQL FULLTEXT serves, the model is not called while the breaker is open; the breaker half-opens by itself |
+| Qdrant | the same fallback; new posts are not searchable by meaning until it is back | search falls back; the indexing consumer pauses (no rebalance) and a probe resumes it every 10 s; nothing is lost |
+| Redpanda | posts and everything else work | the outbox rows wait (`outbox_pending_count` rises) and are published when the broker returns |
+| a poison event | nothing | dead-lettered to `post.created.dlq`, the next record goes on; transient failures are retried forever and never dead-lettered |
+| MySQL | everything fails | no fallback; health goes DOWN |
+
+## Run it from source (develop)
 
 You need:
 
@@ -15,6 +78,7 @@ You need:
 - for `scripts/demo.sh` only: `bash`, `curl` and [`jq`](https://jqlang.org/download/); on Windows use Git Bash for the demo
 - free ports: 8080 (API), 3306 (MySQL) and 6379 (Redis), unless you change them (see "If port 3306 is taken")
 
+This is the developer loop (API from your shell, MySQL and Redis in Compose). To run everything in containers, see "Quick start" above.
 The first run downloads Maven (through the wrapper) and the MySQL and Redis images, so it is slow once.
 
 **bash / Git Bash**
@@ -145,12 +209,19 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 
 | Path | What |
 |---|---|
-| `backend/` | Spring Boot API (package-by-feature: `auth`, `user`, `community`, `post`, `comment`, `vote`, `feed`, `outbox`) |
-| `scripts/demo.sh` | the end-to-end demo above |
+| `backend/` | Spring Boot API (package-by-feature: `auth`, `user`, `community`, `post`, `comment`, `vote`, `feed`, `outbox`, `indexing`, `search`, `admin`) |
+| `scripts/demo.sh` | the end-to-end API demo |
+| `scripts/seed.sh`, `seed-data.json` | about 90 realistic posts (with comments, replies, votes) created through the API |
+| `scripts/search-eval.sh`, `search-eval.tsv` | the search evaluation list used to tune the cut |
+| `scripts/reindex.sh` | rebuild the vector index (needs `ADMIN_KEY`) |
+| `scripts/perf/k6/` | the k6 scenarios and runner; `scripts/perf/feed-perf.sh` is the 100k-post feed check |
+| `e2e/` | real-browser flows (playwright-core + Chrome) |
+| `backend/Dockerfile`, `frontend/Dockerfile` | the api image (model and tokenizer native baked in) and the web image (nginx) |
+| `docs/` | [PROGRESS.md](docs/PROGRESS.md), [demo-script.md](docs/demo-script.md), [INTERVIEW.md](docs/INTERVIEW.md), screenshots |
 | `scripts/perf/` | throwaway feed performance check (100k posts, EXPLAIN ANALYZE, timings) |
-| `docker-compose.yml` | `core` = MySQL + Redis, `full` = core + Qdrant + Redpanda |
+| `docker-compose.yml` | `core` = MySQL + Redis, `full` = core + Qdrant + Redpanda + the api and web images, with health checks and memory limits |
 | `spikes/` | Week 0 spikes and the Boot 4 compatibility suite; see [spikes/README.md](spikes/README.md) |
-| `frontend/` | Angular 22 app: register, login, communities, feed, thread, composers, voting |
+| `frontend/` | Angular 22 app: register, login, communities (create, delete), feed, thread, composers, voting, deleting, search |
 | `docs/screenshots/` | screenshots of the running app |
 
 ## API
@@ -181,32 +252,6 @@ The vote body `value` is documented in `/v3/api-docs` as an integer enum (-1, 0,
 Responses identify authors by `authorId` and `authorName` (the username); no response contains an email or any other user field. Every error is an
 RFC 9457 `application/problem+json` body, except a rejected CORS request (the framework answers that one with plain
 text). Only `http://localhost:4200` may call the API from a browser. All times are UTC (`2026-03-01T10:15:30.123Z`).
-
-## Architecture (today, and what is planned)
-
-```
- Angular app [planned, Week 2]
-        |  JWT in the Authorization header, CORS limited to one origin
-        v
- Spring Boot API  [built] ---------------- Redis [built: feed cache, page 0 size 20, TTL 45 s]
-   auth . posts . comments . votes . feed          (the cache is optional: the API works with Redis down)
-        |
-        |  post + outbox row in ONE transaction  [built]
-        v
-      MySQL 8.4  [built]
-        |
-        |  outbox publisher (SKIP LOCKED)        [built, off unless search.indexing.enabled=true]
-        v
-   Redpanda topic post.created                   [built]  (+ post.created.dlq for poison records)
-        |
-        v
-   embedding consumer (ONNX, Spring AI) --> Qdrant      [built, same switch]
-        |
-   search: Qdrant top-K, or MySQL FULLTEXT when the vector path fails   [planned, next checkpoint]
-```
-
-A post is visible in the feed and thread the moment its transaction commits. With indexing switched on, the outbox row is
-published and the post is indexed within a second or two (see "Search indexing"); with it off (the default) the rows just wait.
 
 ## Soft deletes
 
@@ -262,6 +307,39 @@ safe to run twice. Deleted posts and posts in deleted communities are not indexe
 the repair path: replaying the topic is not, because retention will not hold the full history. `ADMIN_KEY` is a deploy-time
 shared secret, compared in constant time, never logged; it is a key, not a role.
 
+### Tuning the cut (17 queries, 88 seeded posts)
+
+`scripts/search-eval.sh` runs the list in `scripts/search-eval.tsv` against a running stack. This is the clean stack (fresh volumes, `scripts/seed.sh`,
+real MiniLM) with the cut switched OFF (`SEARCH_RELATIVE_CUT=0`, so all 10 hits come back), showing where the expected post ranks and how many results each
+cut would keep:
+
+| query | servedBy | expected at rank (similarity) | top hit (similarity) | kept at cut 0.5 / 0.6 / 0.7 / 0.8 |
+|---|---|---|---|---|
+| how do I cache a feed | vector | 3 (0.253) | Cache-aside versus write-through for a ranked pa (0.381) | 10 / 6 / 1 / 1 |
+| what happens when a dependency keeps failing | vector | 2 (0.308) | Retry with exponential backoff and no attempt li (0.429) | 7 / 5 / 2 / 1 |
+| best pizza dough | vector | 1 (0.268) | Weekend break: sourdough starter troubleshooting (0.268) | 3 / 2 / 1 / 1 |
+| my sql query takes forever | vector | 1 (0.38) | Why a composite index turned my full scan into a (0.38) | 10 / 10 / 8 / 2 |
+| find similar documents by meaning | vector | 1 (0.535) | Embeddings and nearest-neighbour search in plain (0.535) | 2 / 1 / 1 / 1 |
+| stop two users from double counting a vote | vector | 1 (0.606) | Locking the target row before the vote row (0.606) | 1 / 1 / 1 / 1 |
+| messages published twice after a crash | vector | 1 (0.65) | Handling messages that arrive twice after a cras (0.65) | 7 / 4 / 1 / 1 |
+| keep a database write and a message in sync | vector | 1 (0.617) | Keeping a database write and a published message (0.617) | 6 / 2 / 1 / 1 |
+| why does my consumer keep getting kicked out of the group | vector | 1 (0.54) | Why did my consumer group rebalance? (0.54) | 3 / 2 / 1 / 1 |
+| how do I secure an endpoint with a token | vector | 1 (0.5) | Authenticating requests with signed tokens in a  (0.5) | 6 / 3 / 2 / 2 |
+| tests that use a real database | vector | 1 (0.575) | Running integration tests against a real databas (0.575) | 3 / 3 / 2 / 2 |
+| lightweight threads for blocking io | vector | 1 (0.491) | Virtual threads changed how I size my thread poo (0.491) | 9 / 5 / 3 / 1 |
+| reduce long pauses from the garbage collector | vector | 1 (0.733) | Cutting garbage collection pauses on a latency s (0.733) | 3 / 1 / 1 / 1 |
+| how to split a long document before embedding | vector | 1 (0.766) | Splitting long text before embedding it (0.766) | 1 / 1 / 1 / 1 |
+| what to do when the embedding service is unavailable | vector | 2 (0.433) | Circuit breaker around the embedding call (0.441) | 5 / 3 / 3 / 2 |
+| xyzzy qwertyuiop (nonsense) | vector | n/a | Full-text search in InnoDB: what to expect (0.227) | 5 / 3 / 2 / 1 |
+| redis (one word) | vector | n/a | Stale pages and TTLs: keeping a ranked front page fast (0.482) | 1 / 1 / 1 / 1 |
+
+**Chosen: `search.relative-cut = 0.6`.** The expected post is in the results for all 15 queries that have one: 12 are rank 1, two
+are rank 2 (0.72 and 0.98 of the best), and the paraphrase fixture **how do I cache a feed** is rank 3 at 0.664 of the best
+(its post, *Stale pages and TTLs*, never uses the words "cache" or "feed"). A cut of 0.7 would drop that one; 0.65 would keep it by a margin of 0.014;
+0.5 returns 10 results for the vaguest queries. At 0.6 a query returns 3.2 results on average. **A nonsense query still returns vector hits** (3 here, top similarity
+0.227): the best hit always survives and no absolute floor separates good from bad (the correct top hits range from 0.253 to 0.766).
+It is honest to say the cut trims the tail; it cannot say the best answer is irrelevant.
+
 ## The hot feed
 
 ```
@@ -316,7 +394,7 @@ SEARCH_INDEXING_ENABLED=true SPRING_PROFILES_ACTIVE=local ./mvnw spring-boot:run
 ```
 
 (`MODEL_DIR` changes where the model is read from; `KAFKA_BOOTSTRAP_SERVERS`, `QDRANT_HOST` and `QDRANT_GRPC_PORT` move the two
-servers. See `.env.example`. The first embedding also downloads the tokenizer's native library into `~/.djl.ai`, about 250 MB, once.)
+servers. See `.env.example`. The first embedding extracts the tokenizer's native library into `~/.djl.ai`, about 14 MB, once; the container image bakes that in.)
 
 How a post gets indexed:
 
@@ -325,7 +403,7 @@ How a post gets indexed:
    (key = post id, value = the stored JSON) with `acks=all` and an idempotent producer, wait for the acknowledgements (5 s at
    most), and mark **only the acknowledged rows** published. The rest stay and retry on the next tick. The transaction stays
    open while the batch is in flight (accepted; the batch is small). Published rows older than 7 days are deleted daily.
-   The gauge `outbox_pending_count` exists in the metrics registry; it is not exposed over HTTP yet.
+   The gauge `outbox_pending_count` is served at `/actuator/metrics/outbox_pending_count` (header `X-Admin-Key`).
 2. **Consumer** (`@KafkaListener`, group `embedding-indexer`): embeds title + body with the Spring AI `EmbeddingModel` and upserts
    a point into the Qdrant collection `posts_local_384` (384 dimensions, cosine; created on first use). The point id is
    `UUID.nameUUIDFromBytes("post:" + postId)` and the payload is `{postId}`, so a redelivered event is an upsert of the same point.
@@ -339,10 +417,13 @@ How a post gets indexed:
    It resumes when the breaker goes HALF_OPEN, and, for Qdrant, from a health probe every 10 s. A restart replays from the last commit.
 
 `scripts/fetch-model.sh` pins the model's SHA-256 (it verifies the download and keeps a file only if the checksum matches).
-`LocalEmbeddingConfig` (profile `local`) builds the ONNX model by hand. A profile `openai` exists only as a stub: its settings file
+`LocalEmbeddingConfig` (profile `local`) builds the model: `OnnxSentenceEmbeddingModel`, a small Spring AI `EmbeddingModel` of our own (ONNX Runtime +
+the DJL tokenizer, pooling in Java). Spring AI's `TransformersEmbeddingModel` does the same, but through DJL NDArrays, which loads the PyTorch engine and
+makes the first embedding download about 430 MB of libtorch natives: the API image was 1.8 GB with it and about 700 MB without. The vectors are identical
+(`./mvnw test -Ponnx` compares them: cosine 1.000000 on four texts, one of them 9,771 characters). A profile `openai` exists only as a stub: its settings file
 says 1536 dimensions and collection `posts_openai_1536`, and there is no OpenAI bean yet.
 
-**Resource check** (the `full` stack on an 8 GB Windows laptop, WSL2 capped at 4 GB, measured with `docker stats`): MySQL 439 MiB,
+**Resource check at checkpoint 11** (before the api and web images; the complete stack is measured in "Measured performance"; the `full` stack on an 8 GB Windows laptop, WSL2 capped at 4 GB, measured with `docker stats`): MySQL 439 MiB,
 Redpanda 104 MiB (`--smp 1 --memory 512M`), Qdrant 18 MiB, Redis 3 MiB: **564 MiB for all containers** against the 4 GB cap, idle or
 during a burst. The API JVM (`-Xmx768m`, ONNX loaded) peaked at a 481 MB working set. A burst of 100 posts through the API was
 published, embedded and upserted in about 6 to 9 seconds (about 13 ms per embedding on 2 cores). The real constraint is the host,
@@ -367,9 +448,8 @@ response as JSON (Jackson, not JDK serialization). Any other page or size never 
   200 ms command timeout. A **frozen** Redis (connection open, nothing answering) still costs one command timeout, 215 to
   250 ms per request. Recovery is automatic. Votes do not touch Redis at all, and creating a post pays at most one timeout
   when Redis is frozen.
-- **Counters:** `feed_cache_hit` and `feed_cache_miss` (Micrometer; a Redis outage counts as a miss). The
-  `/actuator/metrics` endpoint is not exposed (only `health` and `info` are), so today the counters are visible to tests and
-  to any registry you add later, not over HTTP.
+- **Counters:** `feed_cache_hit` and `feed_cache_miss` (Micrometer; a Redis outage counts as a miss), served at
+  `/actuator/metrics/feed_cache_hit` and `.../feed_cache_miss` with the header `X-Admin-Key` (see "Operations").
 - **Accepted race:** a request that read MySQL just before a post's commit can write its now-stale page just after
   the delete; the 45 s TTL bounds it.
 
@@ -416,6 +496,74 @@ Tests: 20 parallel `+1` from one user (one row, score 1), 20 users on one post (
 1..20), and a mixed storm (8 users x 2 threads x 40 random votes across 3 posts and 2 comments, all HTTP 200). Removing
 the target-row lock or turning the delta into a blind `+1` makes them fail.
 
+## Operations
+
+| What | How |
+|---|---|
+| Metrics | `curl -H "X-Admin-Key: $ADMIN_KEY" localhost:8080/actuator/metrics/<name>` : `outbox_pending_count` (rises while the broker or Qdrant is down, drains afterwards), `search_served` (tag `path=vector\|fulltext`), `feed_cache_hit`, `feed_cache_miss`, plus the JVM and HTTP metrics. Without the key (or without an `ADMIN_KEY` configured) the answer is 401. `/actuator/health` is public. |
+| Reindex | `ADMIN_KEY=... scripts/reindex.sh` (see "Search") |
+| Seed | `scripts/seed.sh`: about 90 posts, comments, replies and votes through the API (idempotent), so the pipeline indexes them |
+| Search evaluation | `scripts/search-eval.sh` (see "Tuning the cut") |
+| Load | `scripts/perf/k6/run.sh` (k6; `winget install GrafanaLabs.k6`), `scripts/perf/feed-perf.sh` (100k-post feed check) |
+| Browser flows | `e2e/` (playwright-core driving your Chrome): `cd e2e && npm install && node run.mjs` |
+
+## Decisions (short ADRs)
+
+- **Outbox over publish-in-request.** A committed post must not depend on the broker and a broker failure must not roll it back. Cost: a table, some lag, and a
+  transaction held open for a batch of up to 100 sends (accepted; delivery is at-least-once so the consumer is idempotent).
+- **Cache-aside, not write-through.** Page one is a query result, not a row; rewriting it on every vote races and wrecks the hit rate. A 45 s TTL, evicted only after a
+  post is created or deleted. Cost: scores on the feed can be 45 s old (measured); the thread is always current.
+- **Qdrant over pgvector.** Vectors are derived data and should not share the OLTP engine; pgvector would mean replacing MySQL, not adding a plugin. Cost: one more
+  container (32 to 41 MiB here). The index is repairable from MySQL at any time.
+- **Offset pagination.** Hot order is not a stable key; a cursor on the expression is stale as soon as time or a vote moves. Cost: a row can repeat or be skipped between
+  pages under writes. A materialized hot key would come before a clever cursor.
+- **Soft delete, in one transaction.** `deleted_at` and the blanked body are set in the same statement as a `post.deleted` outbox row and the cache eviction event. Deleted
+  things keep the title, score and thread shape (explicit nulls for author and body), are 409 to vote or comment on, and a deleted community is 404 with its slug reserved.
+  One visibility predicate (`PostVisibility`) decides what a reader may see.
+- **Target row first, READ_COMMITTED.** The vote locking story above; measured, not assumed.
+- **A model of our own, not Spring AI's transformers class.** Smaller image, identical vectors (see "Search indexing").
+
+## Measured performance
+
+Everything below was measured on the author's laptop (Windows 11, 8 GB RAM, WSL2 capped at 4 GB and 2 processors) against the **complete stack in containers**
+(`docker compose --profile full`, the images built by this repository), seeded with `scripts/seed.sh` (88 posts, 37 comments and replies). k6 runs from the host, 30 s per
+scenario at a constant arrival rate, `scripts/perf/k6/run.sh`. Small data: the hot feed is cheap when a community has about 20 posts; the 100,000-post shapes are in "Feed performance" above.
+
+| Scenario | Rate | p50 | p95 | NFR target (p95) | Result |
+|---|---|---|---|---|---|
+| Feed page 1, size 20, cache hit | 50 req/s | 8.4 ms | 39.4 ms | < 200 ms | **pass** |
+| Feed, uncached shape (`size=19`: every request runs the ranking SQL) | 20 req/s | 6.1 ms | 10.4 ms | < 200 ms | **pass** |
+| Thread `GET /api/posts/{id}` | 50 req/s | 4.8 ms | 9.1 ms | < 200 ms | **pass** |
+| Search (embedding + Qdrant + hydration) | 5 req/s | 17.9 ms | 42.3 ms | < 2,000 ms | **pass** |
+
+Pushed harder, 20 s each: search at 20 req/s p95 42.1 ms (max 114 ms); feed cache hits at 200 req/s p95 28.4 ms; the uncached feed at 100 req/s p95 24.7 ms but with one outlier of
+1,270 ms (a connection-pool queue, not investigated). 0% errors in every run. The other NFR rows are covered by tests, not by k6: votes are strongly consistent (one row per user and
+target, the score equals the sum of the rows after parallel storms); with Redis down the feed and votes still work (about 13 ms per feed request); with the embedding model or
+Qdrant down search answers 200 with `servedBy: fulltext`.
+
+**Memory (`docker stats`)**, idle after seeding and again after the k6 runs, against the per-service limits in `docker-compose.yml`:
+
+| Service | Limit | Idle | After load |
+|---|---|---|---|
+| api (JVM `-Xmx768m`, ONNX model loaded) | 1,100 MB | 524 MiB | 631 MiB |
+| mysql 8.4 (128 MB buffer pool) | 512 MB | 235 MiB | 245 MiB |
+| redpanda (`--smp 1 --memory 512M`) | 768 MB | 147 MiB | 154 MiB |
+| qdrant v1.18.3 | 384 MB | 32 MiB | 41 MiB |
+| redis 7.4 | 96 MB | 10 MiB | 11 MiB |
+| web (nginx) | 48 MB | 5 MiB | 6 MiB |
+| **total** | about 2.9 GB of limits | **about 0.95 GiB** | **about 1.1 GiB** |
+
+The 4 GB WSL cap is not the constraint; the host is (see the Week 3 note above). **Images:** api 704 MB on disk (Temurin 21 JRE 159 MB, the Spring Boot jar 279 MB, the model 87 MB, the tokenizer
+native 14 MB; `docker image inspect` reports 483 MB compressed), web 64 MB (26 MB compressed). Warm-up embedding in the image: 37 ms; the first search of a fresh container needs no network.
+The real MiniLM on this CPU: embedding about 13 ms warm, and 17.9 ms p50 for a whole search request including Qdrant and MySQL.
+
+## CI
+
+`.github/workflows/ci.yml` has three jobs: the backend (`./mvnw verify`, Testcontainers), the frontend (Node 24: `npm ci`, `ng test`, `ng build`) and the Docker images (both are built, the
+API image must stay under the 1.2 GB budget). **Every run so far has ended in `startup_failure` before any job started** (an account-level problem with GitHub Actions on this account, not
+something in the workflow), so the CI badge would be red or grey and the real proof is the local run: `./mvnw verify`, `ng test`, `ng build`, `scripts/demo.sh`, `e2e/` and a clean-clone run
+of the full stack, all recorded in `docs/PROGRESS.md`.
+
 ## Not built, on purpose
 
 - Refresh tokens, OAuth, email verification, roles
@@ -424,7 +572,8 @@ the target-row lock or turning the delta into a blind `+1` makes them fail.
 - **Roles and moderators, private communities, joining and membership** (create and delete of a community is in, with a single
   owner; everything else about who may do what inside it is Phase 4), moderation, uploads, markdown, notifications
 - Comment depth past one reply, comment paging beyond the first 200 top-level comments
-- The search endpoint, the search screen and the FULLTEXT fallback (next checkpoint); a reindex endpoint; OpenAI embeddings (stub profile only)
+- Hybrid search (merging vector and keyword hits, reciprocal rank fusion), a weak-result fallback (no absolute floor separates good from bad, see "Tuning the cut"), OpenAI embeddings (stub profile only)
+- A cloud deployment, Kubernetes, a metrics dashboard (the metrics are plain Actuator endpoints behind a key)
 - Cursor pagination, a stored hot score, cache invalidation on votes, caching of any page other than page 0 at size 20
 - Editing posts and comments (deleting is in; there is no edit, no restore and no hard delete)
 - Renaming a username, or changing a community's slug, name or owner
@@ -455,6 +604,6 @@ Found while building this, each confirmed by a jar, a compiler error or a test:
 
 ## Pinned versions
 
-Angular 22.2 (TypeScript 6.0, Vitest 5, RxJS 7.8, Node 24.15+), Spring Boot 4.1.2, Spring Security 7.1.2, Hibernate 7.4.13, Lettuce 7.5.2 (via `spring-boot-starter-data-redis`), Spring AI 2.0.2 (`spring-ai-transformers`, core module only), springdoc 3.2.0, Resilience4j 2.4.0
+Angular 22.2 (TypeScript 6.0, Vitest 5, RxJS 7.8, Node 24.15+), Spring Boot 4.1.2, Spring Security 7.1.2, Hibernate 7.4.13, Lettuce 7.5.2 (via `spring-boot-starter-data-redis`), Spring AI 2.0.2 (`spring-ai-model` for the `EmbeddingModel` interface; the model is our own ONNX Runtime 1.21.1 + DJL tokenizer 0.36.0 class), springdoc 3.2.0, Resilience4j 2.4.0
 (core modules only), Testcontainers 2.0.5, Spring Kafka 4.1.2, Qdrant Java client 1.18.0, Flyway 12.4.0, Connector/J 9.7.0, MySQL 8.4,
 Redis 7.4, Qdrant server v1.18.3, Redpanda v26.2.7.

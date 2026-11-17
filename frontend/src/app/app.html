@@ -1,6 +1,7 @@
 <header class="site-header">
   <div class="container site-header__inner">
     <a class="brand" routerLink="/" aria-label="Community, home">community</a>
+    <app-search-box />
     <nav class="site-nav" aria-label="Account">
       @if (auth.isLoggedIn()) {
         <a class="site-nav__link" routerLink="/create-community">Create community</a>
