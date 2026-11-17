@@ -8,8 +8,14 @@ Everything below is what exists **today (end of Week 1)**; anything not built ye
 
 ## Run it
 
-You need: JDK 21, Docker (running), and for the demo script `bash`, `curl` and [`jq`](https://jqlang.org/download/).
-Git Bash is fine on Windows.
+You need:
+
+- **JDK 21** on your `PATH` (`java -version`; an older JDK fails with "release version 21 not supported")
+- **Docker**, running (Compose for the database, and the tests start their own containers)
+- for `scripts/demo.sh` only: `bash`, `curl` and [`jq`](https://jqlang.org/download/); on Windows use Git Bash for the demo
+- free ports: 8080 (API), 3306 (MySQL) and 6379 (Redis), unless you change them (see "If port 3306 is taken")
+
+The first run downloads Maven (through the wrapper) and the MySQL and Redis images, so it is slow once.
 
 **bash / Git Bash**
 
@@ -26,10 +32,13 @@ cd backend
 docker compose --profile core up -d --wait
 set JWT_SECRET=local-dev-secret-change-me-0123456789abcdef
 cd backend
-mvnw.cmd spring-boot:run
+.\mvnw.cmd spring-boot:run
 ```
 
 (That cmd value is a local-dev example; use your own string of at least 32 bytes for anything shared.)
+
+When the log says `Started DiscussionApplication`, the API is up (`curl http://localhost:8080/actuator/health`).
+To stop: Ctrl+C in the API terminal, then `docker compose --profile core down` (add `-v` to also delete the database).
 
 Then, from the repo root in another terminal:
 
@@ -50,8 +59,9 @@ Swagger UI: <http://localhost:8080/swagger-ui.html> (use "Authorize" with the to
 | `CORS_ALLOWED_ORIGIN` | no | `http://localhost:4200` | the one browser origin allowed to call the API |
 | `BASE_URL` | no | `http://localhost:8080` | used by `scripts/demo.sh` only |
 
-**If port 3306 (or 6379) is already taken** (a local MySQL install is the usual cause; Compose then fails with
-"port is already allocated"), pick another port **in the same shell for both commands**:
+**If port 3306 (or 6379) is already taken** (a local MySQL install is the usual cause). Compose then fails with
+`ports are not available: exposing port TCP 0.0.0.0:3306 ... Only one usage of each socket address` (Windows) or
+`address already in use` (Linux/macOS). Pick another port **in the same shell for both commands**:
 
 ```bash
 export DB_PORT=3307            # cmd:  set DB_PORT=3307
@@ -66,7 +76,7 @@ app would still use 3306; exporting the variable is the one method that covers b
 ### Tests
 
 ```bash
-cd backend && ./mvnw verify          # 201 tests; Docker must be running
+cd backend && ./mvnw verify          # 201 tests, about 2 minutes once Maven is downloaded; Docker must be running
 ```
 
 The tests start their own MySQL 8.4 container (Testcontainers), whose server time zone is deliberately `+05:30`, so a
