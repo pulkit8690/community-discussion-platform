@@ -34,4 +34,17 @@ class SwaggerUiTest extends AbstractIntegrationTest {
                 .andExpect(jsonPath("$.paths['/api/posts/{postId}/comments']").exists())
                 .andExpect(jsonPath("$.paths['/api/comments/{commentId}/replies']").exists());
     }
+
+    /**
+     * The vote body is a JSON integer, and the server answers 400 to a string. The published schema must say so, or a
+     * client generated from the document sends "1" and fails. (It once said string, because the field is typed Object.)
+     */
+    @Test
+    void theVoteBodyIsPublishedAsAnIntegerEnumNotAString() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.components.schemas.VoteRequest.properties.value.type").value("integer"))
+                .andExpect(jsonPath("$.components.schemas.VoteRequest.properties.value.enum",
+                        org.hamcrest.Matchers.containsInAnyOrder(-1, 0, 1)));
+    }
 }

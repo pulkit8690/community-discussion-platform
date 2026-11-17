@@ -7,6 +7,6 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * is "an integer, exactly 1, -1 or 0". {@link VoteController} accepts only an Integer in that set.
  */
 public record VoteRequest(
-        @Schema(type = "integer", allowableValues = {"-1", "0", "1"}, description = "1 up, -1 down, 0 remove my vote")
+        @Schema(implementation = Integer.class, allowableValues = {"-1", "0", "1"}, description = "1 up, -1 down, 0 remove my vote")
         Object value) {
 }

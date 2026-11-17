@@ -17,16 +17,15 @@ export const routes: Routes = [
     title: 'Create an account',
     loadComponent: () => import('./pages/register/register-page').then((m) => m.RegisterPage),
   },
-  // placeholders for the next checkpoint (feed and thread)
   {
     path: 'c/:slug',
     title: 'Community',
-    loadComponent: () => import('./pages/placeholders/community-page').then((m) => m.CommunityPage),
+    loadComponent: () => import('./pages/community/community-page').then((m) => m.CommunityPage),
   },
   {
     path: 'posts/:id',
     title: 'Post',
-    loadComponent: () => import('./pages/placeholders/post-page').then((m) => m.PostPage),
+    loadComponent: () => import('./pages/thread/thread-page').then((m) => m.ThreadPage),
   },
   {
     path: '**',

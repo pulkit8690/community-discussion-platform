@@ -2,9 +2,9 @@
 
 A Reddit-style discussion platform in one monorepo: communities, posts, two-level comments, votes and a hot-ranked feed.
 Backend: Spring Boot 4.1 (Java 21), MySQL 8.4, Flyway, Spring Security 7 with stateless JWT; Redis, Redpanda and Qdrant are
-in Compose for the next weeks. Planned: the feed and thread screens (Week 2), semantic search with a MySQL
+in Compose for the next weeks. Planned: semantic search with a MySQL
 FULLTEXT fallback (Week 3).
-Everything below is what exists **today (Week 2, checkpoint 9: the Angular app has its auth screens and the community list)**; anything not built yet is marked *planned*.
+Everything below is what exists **today (Week 2, checkpoint 10: the Angular app can read, post, comment, reply and vote)**; anything not built yet is marked *planned*.
 
 ## Run it
 
@@ -61,13 +61,46 @@ npm start                  # http://localhost:4200
 
 The app only ever calls relative `/api/...` URLs. In development `ng serve` proxies them to `http://localhost:8080`
 (`frontend/proxy.conf.json`), so there is no CORS involved; a later nginx container can proxy the same way.
-`npm test` runs the unit tests (Vitest, the Angular CLI default) and `npm run build` produces `frontend/dist`.
+`npm test` runs the unit tests (Vitest, the Angular CLI default; on an 8 GB machine stop the API and `ng serve` first, or the test workers can run out of memory and crash) and `npm run build` produces `frontend/dist`.
 
 The session token is kept in `localStorage` so a reload keeps you signed in. That is readable by any script running on the
 page (an XSS bug would expose it); the mitigations are Angular's default output escaping, no `innerHTML`, no third-party
-scripts, and the 24 h token lifetime. An expired or unreadable stored token is treated as logged out and removed, and a
-`401` from the API clears the session and sends you to `/login?returnUrl=...`.
+scripts, and the 24 h token lifetime. An expired or unreadable stored token is treated as logged out and removed.
 
+**What a rejected token does** (the interceptor): a `401` on a *public GET* (communities, feed, thread) means the token
+itself was bad (for example signed with an old secret), so the session is cleared and the request is retried once without
+the token, and the page just loads as a logged-out visitor sees it. A `401` on the start-up `/api/me` check drops the
+session quietly. A `401` on an *action* (create post, comment, reply, vote) clears the session and goes to
+`/login?returnUrl=...`, and login brings you back.
+
+### What the app does
+
+- **`/`** the seeded communities.
+- **`/c/:slug`** the hot feed, 20 per page. The page number is in the URL (`?page=N`), so Back, Forward and sharing a link
+  work. Each card shows the title (a link to the thread), a 200-character preview, score, comment count, `u/{authorId}` and
+  a relative time (the exact time is in the tooltip). The score is read-only here. An empty feed explains that it only shows
+  the last 7 days. Logged-in users get a post composer (title up to 300, body up to 10,000, with live counters); logged-out
+  users get a "Log in to post" link that returns them to the community.
+- **`/posts/:id`** the thread. Text is shown as text (escaped, line breaks kept); replies are indented under their
+  top-level comment and only top-level comments have a Reply button. After a comment or reply is posted the thread is
+  re-fetched (the server decides the order) and the scroll position stays where it was. An unknown post or community shows
+  the not-found page.
+
+**Voting in the UI.** Click the up or down arrow on the post, a comment or a reply. Clicking the arrow that is already
+active removes the vote; clicking the other one switches it. The score and highlight change immediately (optimistic), then
+are replaced by what the server answers; if the request fails the score and highlight go back to exactly what they were and
+an error is shown. A target's buttons are disabled while its request is in flight, and a click while logged out goes to
+`/login?returnUrl=...`. The click-to-value rule and the score change are one pure function (`core/vote.ts`) tested against
+the same nine transitions as the server. The thread is fetched with your token, so your own votes are highlighted after a
+reload.
+
+**The feed can show a stale score, for up to 45 seconds.** The feed page is cached (see "Feed cache"), and a vote never
+evicts it. Measured in a real browser: user A loaded the feed, user B then upvoted the same post, and A's feed showed the new
+score **45 seconds after B's vote** (46 s after A's fetch), when the cached page expired. The thread always shows the current
+score, and a new post appears in the feed at once because creating a post evicts the cache.
+
+![The feed](docs/screenshots/feed.png)
+![A thread](docs/screenshots/thread.png)
 ![Login](docs/screenshots/login.png)
 ![Communities](docs/screenshots/communities.png)
 
@@ -115,7 +148,7 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | `scripts/perf/` | throwaway feed performance check (100k posts, EXPLAIN ANALYZE, timings) |
 | `docker-compose.yml` | `core` = MySQL + Redis, `full` = core + Qdrant + Redpanda |
 | `spikes/` | Week 0 spikes and the Boot 4 compatibility suite; see [spikes/README.md](spikes/README.md) |
-| `frontend/` | Angular 22 app: login, register, community list so far; the feed and thread screens are next |
+| `frontend/` | Angular 22 app: register, login, communities, feed, thread, composers, voting |
 | `docs/screenshots/` | screenshots of the running app |
 
 ## API
@@ -135,7 +168,7 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | GET | `/v3/api-docs`, `/swagger-ui.html` | public | OpenAPI document (springdoc 3.2.0) and Swagger UI |
 | GET | `/actuator/health` | public | |
 
-**Known contract bug:** `/v3/api-docs` describes the vote body `value` as a string enum (`"-1"`, `"0"`, `"1"`); the server accepts only a JSON integer and answers `400` to a string. The Angular client sends a number, as the server wants.
+The vote body `value` is documented in `/v3/api-docs` as an integer enum (-1, 0, 1); the server accepts only a JSON integer and answers `400` to a string.
 
 Responses identify authors by `authorId` only; no response contains an email or any other user field. Every error is an
 RFC 9457 `application/problem+json` body, except a rejected CORS request (the framework answers that one with plain

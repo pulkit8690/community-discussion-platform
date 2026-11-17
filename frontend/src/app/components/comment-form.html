@@ -1,0 +1,31 @@
+<form class="composer" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+  @if (error(); as e) {
+    <div class="alert" role="alert"><p>{{ e.summary }}</p></div>
+  }
+  <div class="field">
+    <label [for]="'comment-body-' + mode() + '-' + targetId()">
+      {{ mode() === 'comment' ? 'Add a comment' : 'Write a reply' }}
+    </label>
+    <textarea
+      [id]="'comment-body-' + mode() + '-' + targetId()"
+      formControlName="body"
+      rows="3"
+      [attr.maxlength]="max"
+      [attr.aria-invalid]="form.controls.body.touched && form.controls.body.invalid"
+    ></textarea>
+    <p class="field__hint counter" [class.counter--over]="form.controls.body.value.length > max">
+      {{ form.controls.body.value.length }} / {{ max }}
+    </p>
+    @if (form.controls.body.touched && form.controls.body.invalid) {
+      <p class="field__error">Write something first (up to {{ max }} characters).</p>
+    }
+  </div>
+  <div class="form-actions form-actions--tight">
+    <button class="btn btn--small" type="submit" [disabled]="submitting()">
+      {{ submitting() ? 'Posting…' : mode() === 'comment' ? 'Comment' : 'Reply' }}
+    </button>
+    @if (cancellable()) {
+      <button class="btn btn--quiet" type="button" [disabled]="submitting()" (click)="cancelled.emit()">Cancel</button>
+    }
+  </div>
+</form>

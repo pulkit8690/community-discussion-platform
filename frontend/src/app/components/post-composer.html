@@ -1,0 +1,56 @@
+@if (auth.isLoggedIn()) {
+  <form class="composer panel panel--wide" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <h2>Start a post</h2>
+    @if (error(); as e) {
+      <div class="alert" role="alert">
+        <p>{{ e.summary }}</p>
+        @if (e.fieldErrors.length > 0) {
+          <ul>
+            @for (f of e.fieldErrors; track f.field + f.message) {
+              <li>{{ f.field }}: {{ f.message }}</li>
+            }
+          </ul>
+        }
+      </div>
+    }
+    <div class="field">
+      <label for="post-title">Title</label>
+      <input
+        id="post-title"
+        type="text"
+        formControlName="title"
+        [attr.maxlength]="maxTitle"
+        [attr.aria-invalid]="form.controls.title.touched && form.controls.title.invalid"
+      />
+      <p class="field__hint counter" [class.counter--over]="form.controls.title.value.length > maxTitle">
+        {{ form.controls.title.value.length }} / {{ maxTitle }}
+      </p>
+      @if (form.controls.title.touched && form.controls.title.invalid) {
+        <p class="field__error">Give the post a title (up to {{ maxTitle }} characters).</p>
+      }
+    </div>
+    <div class="field">
+      <label for="post-body">Body</label>
+      <textarea
+        id="post-body"
+        formControlName="body"
+        rows="6"
+        [attr.maxlength]="maxBody"
+        [attr.aria-invalid]="form.controls.body.touched && form.controls.body.invalid"
+      ></textarea>
+      <p class="field__hint counter" [class.counter--over]="form.controls.body.value.length > maxBody">
+        {{ form.controls.body.value.length }} / {{ maxBody }}
+      </p>
+      @if (form.controls.body.touched && form.controls.body.invalid) {
+        <p class="field__error">Write the body of the post (up to {{ maxBody }} characters).</p>
+      }
+    </div>
+    <div class="form-actions form-actions--tight">
+      <button class="btn" type="submit" [disabled]="submitting()">{{ submitting() ? 'Posting…' : 'Post' }}</button>
+    </div>
+  </form>
+} @else {
+  <p class="composer-login">
+    <a [routerLink]="['/login']" [queryParams]="{ returnUrl: '/c/' + slug() }">Log in to post</a>
+  </p>
+}

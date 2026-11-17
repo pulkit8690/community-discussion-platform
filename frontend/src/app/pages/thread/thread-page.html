@@ -1,0 +1,94 @@
+@if (errorView(); as e) {
+  <div class="alert" role="alert"><p>{{ e.summary }}</p></div>
+  <button class="btn btn--quiet" type="button" (click)="thread.reload()">Try again</button>
+} @else if (thread.hasValue()) {
+  @let t = thread.value();
+  <p class="crumbs"><a routerLink="/">Communities</a></p>
+  <article class="post">
+    <div class="post__vote">
+      <app-vote-buttons
+        [score]="t.post.score"
+        [myVote]="t.post.myVote"
+        [pending]="isPending({ kind: 'post', id: t.post.id })"
+        label="post"
+        (voted)="vote({ kind: 'post', id: t.post.id }, $event)"
+      />
+    </div>
+    <div class="post__main">
+      <h1 class="post__title">{{ t.post.title }}</h1>
+      <p class="meta">
+        u/{{ t.post.authorId }} · <app-time-ago [iso]="t.post.createdAt" />
+      </p>
+      <div class="body">{{ t.post.body }}</div>
+    </div>
+  </article>
+
+  @if (voteError(); as message) {
+    <div class="alert" role="alert"><p>{{ message }}</p></div>
+  }
+
+  <section class="comments" aria-labelledby="comments-heading">
+    <h2 id="comments-heading">{{ commentCount() }} {{ commentCount() === 1 ? 'comment' : 'comments' }}</h2>
+
+    @if (t.comments.length === 0) {
+      <p class="muted">No comments yet.</p>
+    }
+
+    <ul class="comment-list">
+      @for (c of t.comments; track c.id) {
+        <li class="comment" [attr.id]="'comment-' + c.id">
+          <p class="meta">u/{{ c.authorId }} · <app-time-ago [iso]="c.createdAt" /></p>
+          <div class="body">{{ c.body }}</div>
+          <div class="actions">
+            <app-vote-buttons
+              [horizontal]="true"
+              [score]="c.score"
+              [myVote]="c.myVote"
+              [pending]="isPending({ kind: 'comment', id: c.id })"
+              [label]="'comment by u/' + c.authorId"
+              (voted)="vote({ kind: 'comment', id: c.id }, $event)"
+            />
+            <button class="btn btn--quiet btn--small" type="button" (click)="startReply(c.id)">Reply</button>
+          </div>
+
+          @if (replyingTo() === c.id) {
+            <div class="reply-form">
+              <app-comment-form mode="reply" [targetId]="c.id" [cancellable]="true" (posted)="onPosted()" (cancelled)="replyingTo.set(null)" />
+            </div>
+          }
+
+          @if (c.replies.length > 0) {
+            <ul class="reply-list">
+              @for (r of c.replies; track r.id) {
+                <li class="comment comment--reply" [attr.id]="'comment-' + r.id">
+                  <p class="meta">u/{{ r.authorId }} · <app-time-ago [iso]="r.createdAt" /></p>
+                  <div class="body">{{ r.body }}</div>
+                  <div class="actions">
+                    <app-vote-buttons
+                      [horizontal]="true"
+                      [score]="r.score"
+                      [myVote]="r.myVote"
+                      [pending]="isPending({ kind: 'comment', id: r.id })"
+                      [label]="'reply by u/' + r.authorId"
+                      (voted)="vote({ kind: 'comment', id: r.id }, $event)"
+                    />
+                  </div>
+                </li>
+              }
+            </ul>
+          }
+        </li>
+      }
+    </ul>
+
+    <div class="comment-form-wrap">
+      @if (auth.isLoggedIn()) {
+        <app-comment-form mode="comment" [targetId]="t.post.id" (posted)="onPosted()" />
+      } @else {
+        <p><a [routerLink]="['/login']" [queryParams]="{ returnUrl: '/posts/' + t.post.id }">Log in to comment</a></p>
+      }
+    </div>
+  </section>
+} @else {
+  <p class="muted" role="status">Loading the thread…</p>
+}

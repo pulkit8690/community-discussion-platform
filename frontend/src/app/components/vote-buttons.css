@@ -1,0 +1,61 @@
+.vote {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 2.5rem;
+}
+
+.vote--horizontal {
+  flex-direction: row;
+  gap: var(--space-2);
+}
+
+.vote__btn {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.vote__btn svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  fill: currentColor;
+}
+
+.vote__btn:hover:not(:disabled) {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.vote__btn:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.vote__btn--active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.vote__btn--active-down {
+  color: var(--focus);
+  border-color: var(--focus);
+  background: var(--surface);
+}
+
+.vote__score {
+  min-width: 1.5rem;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}

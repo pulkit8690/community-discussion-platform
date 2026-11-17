@@ -1,0 +1,78 @@
+.crumbs {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.post {
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  column-gap: var(--space-4);
+  padding-bottom: var(--space-5);
+  border-bottom: 1px solid var(--line);
+}
+
+.post__title {
+  margin: 0 0 var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+/* user text: shown as text (Angular escapes it), line breaks kept, long words wrapped */
+.body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.comments h2 {
+  margin-top: var(--space-5);
+  font-size: 1.2rem;
+}
+
+.comment-list,
+.reply-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.comment {
+  padding: var(--space-3) 0;
+}
+
+.comment-list > .comment {
+  border-bottom: 1px solid var(--line);
+}
+
+.reply-list {
+  margin-top: var(--space-2);
+  margin-left: var(--space-4);
+  padding-left: var(--space-4);
+  border-left: 2px solid var(--line);
+}
+
+.comment--reply {
+  padding: var(--space-2) 0;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+}
+
+.reply-form {
+  margin-top: var(--space-2);
+  max-width: 34rem;
+}
+
+.comment-form-wrap {
+  margin-top: var(--space-5);
+  max-width: 34rem;
+}
