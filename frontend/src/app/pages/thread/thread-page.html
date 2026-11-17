@@ -67,14 +67,16 @@
           } @else {
             <div class="body" data-testid="comment-body">{{ c.body }}</div>
             <div class="actions">
-              <app-vote-buttons
-                [horizontal]="true"
-                [score]="c.score"
-                [myVote]="c.myVote"
-                [pending]="isPending({ kind: 'comment', id: c.id })"
-                [label]="'comment by u/' + c.authorName"
-                (voted)="vote({ kind: 'comment', id: c.id }, $event)"
-              />
+              @if (!t.post.deleted) {
+                <app-vote-buttons
+                  [horizontal]="true"
+                  [score]="c.score"
+                  [myVote]="c.myVote"
+                  [pending]="isPending({ kind: 'comment', id: c.id })"
+                  [label]="'comment by u/' + c.authorName"
+                  (voted)="vote({ kind: 'comment', id: c.id }, $event)"
+                />
+              }
               @if (!t.post.deleted) {
                 <button class="btn btn--quiet btn--small" type="button" (click)="startReply(c.id)">Reply</button>
               }
@@ -107,14 +109,16 @@
                   } @else {
                     <div class="body" data-testid="comment-body">{{ r.body }}</div>
                     <div class="actions">
-                      <app-vote-buttons
-                        [horizontal]="true"
-                        [score]="r.score"
-                        [myVote]="r.myVote"
-                        [pending]="isPending({ kind: 'comment', id: r.id })"
-                        [label]="'reply by u/' + r.authorName"
-                        (voted)="vote({ kind: 'comment', id: r.id }, $event)"
-                      />
+                      @if (!t.post.deleted) {
+                        <app-vote-buttons
+                          [horizontal]="true"
+                          [score]="r.score"
+                          [myVote]="r.myVote"
+                          [pending]="isPending({ kind: 'comment', id: r.id })"
+                          [label]="'reply by u/' + r.authorName"
+                          (voted)="vote({ kind: 'comment', id: r.id }, $event)"
+                        />
+                      }
                     </div>
                   }
                 </li>

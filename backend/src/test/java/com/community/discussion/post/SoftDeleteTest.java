@@ -249,6 +249,9 @@ class SoftDeleteTest extends AbstractVoteTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON));
         putVote(bob.token(), comment(deadComment), 1).andExpect(status().isConflict());
         putVote(bob.token(), comment(deadReply), -1).andExpect(status().isConflict());
+        // a LIVE comment under a deleted post is read-only too: the thread is closed
+        putVote(bob.token(), comment(onDeadPost), 1).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.title").value("Post deleted"));
         // and live things still work
         postAs(bob.token(), "/api/posts/" + livePost + "/comments", commentBody("fine")).andExpect(status().isCreated());
         putVote(bob.token(), post(livePost), 1).andExpect(status().isOk());

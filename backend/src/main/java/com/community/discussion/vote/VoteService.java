@@ -35,7 +35,8 @@ public class VoteService {
             WHERE p.id = :id FOR UPDATE OF p""";
 
     private static final String COMMENT_LOCK_SQL = """
-            SELECT cm.deleted_at IS NOT NULL AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted
+            SELECT cm.deleted_at IS NOT NULL AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted,
+                   p.deleted_at IS NOT NULL AS post_deleted
             FROM comments cm JOIN posts p ON p.id = cm.post_id JOIN communities c ON c.id = p.community_id
             WHERE cm.id = :id FOR UPDATE OF cm""";
 
@@ -54,11 +55,16 @@ public class VoteService {
         String notFound = type == TargetType.POST ? "Post not found." : "Comment not found.";
         boolean[] flags = jdbc.sql(type == TargetType.POST ? POST_LOCK_SQL : COMMENT_LOCK_SQL)
                 .param("id", targetId)
-                .query((rs, n) -> new boolean[]{rs.getBoolean("community_deleted"), rs.getBoolean("item_deleted")})
+                .query((rs, n) -> new boolean[]{rs.getBoolean("community_deleted"), rs.getBoolean("item_deleted"),
+                        type == TargetType.COMMENT && rs.getBoolean("post_deleted")})
                 .optional()
                 .orElseThrow(() -> new ResourceNotFoundException(notFound));
         if (flags[0]) {
             throw new ResourceNotFoundException(notFound); // its community was deleted
+        }
+        if (flags[2]) {
+            // a live comment under a deleted post is closed too: the thread is read-only, so voting on it is a 409 like commenting
+            throw new ConflictException("Post deleted", "Comments on a deleted post cannot be voted on.");
         }
         if (flags[1]) {
             throw new ConflictException(type == TargetType.POST ? "Post deleted" : "Comment deleted",

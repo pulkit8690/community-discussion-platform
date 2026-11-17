@@ -131,8 +131,8 @@ describe('ThreadPage deleted items', () => {
     // the deleted comment, then its live reply
     expect(text(root, 'comment-body')).toEqual(['[deleted]', 'still here']);
     expect(text(root, 'comment-author')).toEqual(['[deleted]', 'u/carol']);
-    // vote buttons: only the live reply has any; no Reply button; no comment box on a deleted post
-    expect(root.querySelectorAll('app-vote-buttons')).toHaveLength(1);
+    // no vote buttons anywhere (the thread is closed, the server answers 409 to them); no Reply button; no comment box
+    expect(root.querySelectorAll('app-vote-buttons')).toHaveLength(0);
     expect(root.querySelector('button[aria-label^="Upvote post"]')).toBeNull();
     expect(Array.from(root.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Reply')).toBe(false);
     expect(root.querySelector('app-comment-form')).toBeNull();
