@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+# End-to-end demo of the Week 1 API. Needs: bash, curl, jq, and the API running (see the README).
+#
+#   BASE_URL   where the API listens           (default http://localhost:8080)
+#   DB_PORT    only used in the hint printed when the API is unreachable (default 3306)
+#
+# Every step prints a short label and what came back. Each expectation is checked; the script exits 1 if any fails.
+
+set -uo pipefail
+
+BASE_URL="${BASE_URL:-http://localhost:8080}"
+DB_PORT="${DB_PORT:-3306}"
+FAILURES=0
+STATUS=""
+BODY=""
+
+command -v curl >/dev/null || { echo "curl is required" >&2; exit 2; }
+command -v jq   >/dev/null || { echo "jq is required (https://jqlang.org/download/)" >&2; exit 2; }
+
+step() { printf '\n== %s\n' "$*"; }
+info() { printf '   %s\n' "$*"; }
+
+pass() { printf '   [ok]   %s\n' "$*"; }
+fail() { printf '   [FAIL] %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
+
+expect_eq() { # label actual expected
+  if [ "$2" = "$3" ]; then pass "$1 = $2"; else fail "$1: expected '$3', got '$2'"; fi
+}
+
+# call METHOD PATH [TOKEN] [JSON]  -> sets STATUS and BODY
+call() {
+  local method="$1" path="$2" token="${3:-}" data="${4:-}"
+  local args=(-sS -X "$method" -w $'\n%{http_code}' "$BASE_URL$path")
+  [ -n "$token" ] && args+=(-H "Authorization: Bearer $token")
+  [ -n "$data" ]  && args+=(-H "Content-Type: application/json" -d "$data")
+  local out
+  if ! out="$(curl "${args[@]}")"; then
+    echo "Could not reach $BASE_URL. Is the API running? (it needs the database on DB_PORT=$DB_PORT; see the README)" >&2
+    exit 2
+  fi
+  STATUS="${out##*$'\n'}"
+  BODY="${out%$'\n'*}"
+}
+
+expect_status() { # label expected
+  if [ "$STATUS" = "$2" ]; then pass "$1 -> HTTP $STATUS"; else fail "$1: expected HTTP $2, got $STATUS: $BODY"; fi
+}
+
+EMAIL="demo-$RANDOM$RANDOM@example.com"
+PASSWORD="correct horse battery"
+
+step "0. API is up"
+call GET /actuator/health
+expect_status "health" 200
+info "status: $(jq -r .status <<<"$BODY")"
+
+step "1. Register a new user"
+call POST /api/auth/register "" "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p}')"
+expect_status "register $EMAIL" 201
+USER_ID="$(jq -r .id <<<"$BODY")"
+info "user id $USER_ID, createdAt $(jq -r .createdAt <<<"$BODY")"
+
+step "2. Log in"
+call POST /api/auth/login "" "$(jq -nc --arg e "$EMAIL" --arg p "$PASSWORD" '{email:$e,password:$p}')"
+expect_status "login" 200
+TOKEN="$(jq -r .accessToken <<<"$BODY")"
+info "token type $(jq -r .tokenType <<<"$BODY"), expires in $(jq -r .expiresIn <<<"$BODY") s, token ${TOKEN:0:20}..."
+
+step "3. List communities (public, no token)"
+call GET /api/communities
+expect_status "list communities" 200
+info "$(jq -r '[.[] | .slug] | join(", ")' <<<"$BODY")"
+SLUG="$(jq -r 'map(.slug) | if index("java") then "java" else .[0] end' <<<"$BODY")"
+info "using community: $SLUG"
+
+step "4. Create a post"
+call POST "/api/communities/$SLUG/posts" "$TOKEN" '{"title":"Demo: why is my feed slow?","body":"Hot ranking is computed in SQL at query time. How would you cache it?"}'
+expect_status "create post" 201
+POST_ID="$(jq -r .id <<<"$BODY")"
+expect_eq "post author is the caller (from the token)" "$(jq -r .authorId <<<"$BODY")" "$USER_ID"
+expect_eq "new post score" "$(jq -r .score <<<"$BODY")" "0"
+info "post id $POST_ID"
+
+step "5. Comment on the post"
+call POST "/api/posts/$POST_ID/comments" "$TOKEN" '{"body":"Cache page 1 for a few seconds."}'
+expect_status "comment" 201
+COMMENT_ID="$(jq -r .id <<<"$BODY")"
+expect_eq "comment parentId" "$(jq -r .parentId <<<"$BODY")" "null"
+info "comment id $COMMENT_ID"
+
+step "6. Reply to the comment"
+call POST "/api/comments/$COMMENT_ID/replies" "$TOKEN" '{"body":"And invalidate it when a new post lands."}'
+expect_status "reply" 201
+REPLY_ID="$(jq -r .id <<<"$BODY")"
+expect_eq "reply parentId" "$(jq -r .parentId <<<"$BODY")" "$COMMENT_ID"
+expect_eq "reply postId (copied from the parent)" "$(jq -r .postId <<<"$BODY")" "$POST_ID"
+info "reply id $REPLY_ID"
+
+step "7. Reply to the reply (must be rejected: two levels only)"
+call POST "/api/comments/$REPLY_ID/replies" "$TOKEN" '{"body":"a third level"}'
+expect_status "reply to a reply" 400
+info "$(jq -c '{status, title, detail}' <<<"$BODY")"
+
+step "8. Vote +1 twice (the score must not move the second time)"
+call PUT "/api/posts/$POST_ID/vote" "$TOKEN" '{"value":1}'
+expect_status "first +1" 200
+FIRST="$(jq -r .score <<<"$BODY")"
+expect_eq "score after the first +1" "$FIRST" "1"
+call PUT "/api/posts/$POST_ID/vote" "$TOKEN" '{"value":1}'
+expect_status "second +1" 200
+expect_eq "score after the second +1 (idempotent)" "$(jq -r .score <<<"$BODY")" "$FIRST"
+
+step "9. Change to -1 (moves the score by -2)"
+call PUT "/api/posts/$POST_ID/vote" "$TOKEN" '{"value":-1}'
+expect_status "switch to -1" 200
+AFTER="$(jq -r .score <<<"$BODY")"
+expect_eq "score delta (1 -> -1)" "$((AFTER - FIRST))" "-2"
+info "score $FIRST -> $AFTER, myVote $(jq -r .myVote <<<"$BODY")"
+
+step "10. Change of mind: back to +1 (moves the score by +2, so the post ranks positively in the feed)"
+call PUT "/api/posts/$POST_ID/vote" "$TOKEN" '{"value":1}'
+expect_status "switch to +1" 200
+expect_eq "score delta (-1 -> 1)" "$(( $(jq -r .score <<<"$BODY") - AFTER ))" "2"
+
+step "11. The community feed (public, hot order, page 0)"
+call GET "/api/communities/$SLUG/feed?page=0&size=50"
+expect_status "feed" 200
+ITEM="$(jq -c --argjson id "$POST_ID" '.items[] | select(.id == $id)' <<<"$BODY")"
+if [ -z "$ITEM" ]; then
+  fail "our post $POST_ID is not on page 0 of the feed"
+else
+  pass "our post is on page 0"
+  expect_eq "feed score" "$(jq -r .score <<<"$ITEM")" "1"
+  expect_eq "feed commentCount (1 comment + 1 reply)" "$(jq -r .commentCount <<<"$ITEM")" "2"
+  info "$(jq -c '{id, title, score, commentCount, authorId}' <<<"$ITEM")"
+fi
+info "page $(jq -r .page <<<"$BODY"), size $(jq -r .size <<<"$BODY"), items $(jq -r '.items | length' <<<"$BODY"), hasNext $(jq -r .hasNext <<<"$BODY")"
+
+step "12. The thread (public): post, comment, reply"
+call GET "/api/posts/$POST_ID"
+expect_status "thread" 200
+expect_eq "post score" "$(jq -r .post.score <<<"$BODY")" "1"
+expect_eq "top-level comments" "$(jq -r '.comments | length' <<<"$BODY")" "1"
+expect_eq "replies under the comment" "$(jq -r '.comments[0].replies | length' <<<"$BODY")" "1"
+info "$(jq -c '{post: .post.title, comment: .comments[0].body, reply: .comments[0].replies[0].body}' <<<"$BODY")"
+if grep -qiF "$EMAIL" <<<"$BODY"; then fail "the thread leaks the author's email"; else pass "the thread contains no email, only authorId"; fi
+
+printf '\n'
+if [ "$FAILURES" -eq 0 ]; then
+  echo "DEMO PASSED: every expectation held."
+else
+  echo "DEMO FAILED: $FAILURES expectation(s) did not hold." >&2
+  exit 1
+fi

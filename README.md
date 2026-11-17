@@ -1,87 +1,253 @@
 # Community Discussion Platform
 
-A Reddit-style discussion platform built as a single monorepo to show backend, frontend and AI work together:
-Spring Boot 4 + MySQL + Redis + Kafka (Redpanda) + Qdrant on the backend, Angular on the frontend, and
-local semantic search (ONNX embeddings through Spring AI) with a MySQL FULLTEXT fallback.
+A Reddit-style discussion platform in one monorepo: communities, posts, two-level comments, votes and a hot-ranked feed.
+Backend: Spring Boot 4.1 (Java 21), MySQL 8.4, Flyway, Spring Security 7 with stateless JWT; Redis, Redpanda and Qdrant are
+in Compose for the next weeks. Planned: Angular UI (Week 2), feed caching (Week 2), semantic search with a MySQL
+FULLTEXT fallback (Week 3).
+Everything below is what exists **today (end of Week 1)**; anything not built yet is marked *planned*.
 
-**Status: Week 1 in progress.** Done: backend skeleton, Compose `core` profile, CI workflow, the Flyway schema,
-authentication (register, login, `/api/me`), communities, posts, two-level comments, the transactional outbox row, votes and the hot feed.
-Next (Week 2): feed caching and the Angular app.
+## Run it
+
+You need: JDK 21, Docker (running), and for the demo script `bash`, `curl` and [`jq`](https://jqlang.org/download/).
+Git Bash is fine on Windows.
+
+**bash / Git Bash**
+
+```bash
+docker compose --profile core up -d --wait          # MySQL + Redis
+export JWT_SECRET="$(head -c 48 /dev/urandom | base64 | tr -d '\n')"
+cd backend
+./mvnw spring-boot:run                              # API on http://localhost:8080
+```
+
+**Windows cmd**
+
+```bat
+docker compose --profile core up -d --wait
+set JWT_SECRET=local-dev-secret-change-me-0123456789abcdef
+cd backend
+mvnw.cmd spring-boot:run
+```
+
+(That cmd value is a local-dev example; use your own string of at least 32 bytes for anything shared.)
+
+Then, from the repo root in another terminal:
+
+```bash
+bash scripts/demo.sh        # register -> login -> post -> comment -> reply -> votes -> feed -> thread
+```
+
+Swagger UI: <http://localhost:8080/swagger-ui.html> (use "Authorize" with the token from `/api/auth/login`).
+
+### Environment variables
+
+| Variable | Needed | Default | Notes |
+|---|---|---|---|
+| `JWT_SECRET` | **yes** | none | at least 32 bytes (256 bits, the HS256 minimum). The app refuses to start without it, on purpose |
+| `DB_PORT` | no | `3306` | host port of MySQL. Read by **both** Compose and the app, so just export it once (below) |
+| `REDIS_PORT` | no | `6379` | host port of Redis (Compose only; the app does not use Redis yet) |
+| `DB_USERNAME`, `DB_PASSWORD` | no | `community` | local-dev values, same defaults in Compose and the app |
+| `CORS_ALLOWED_ORIGIN` | no | `http://localhost:4200` | the one browser origin allowed to call the API |
+| `BASE_URL` | no | `http://localhost:8080` | used by `scripts/demo.sh` only |
+
+**If port 3306 (or 6379) is already taken** (a local MySQL install is the usual cause; Compose then fails with
+"port is already allocated"), pick another port **in the same shell for both commands**:
+
+```bash
+export DB_PORT=3307            # cmd:  set DB_PORT=3307
+docker compose --profile core up -d --wait
+cd backend && ./mvnw spring-boot:run
+DB_PORT=3307 bash scripts/demo.sh   # the demo only uses it in an error hint
+```
+
+A `.env` file (copy `.env.example`) also changes the Compose ports, but Spring Boot does **not** read `.env`, so the
+app would still use 3306; exporting the variable is the one method that covers both.
+
+### Tests
+
+```bash
+cd backend && ./mvnw verify          # 201 tests; Docker must be running
+```
+
+The tests start their own MySQL 8.4 container (Testcontainers), whose server time zone is deliberately `+05:30`, so a
+UTC bug cannot hide. They do not touch the Compose database. On a 4 GB WSL2 limit this fits.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `backend/` | Spring Boot 4.1.2 API (Java 21, package-by-feature) |
+| `backend/` | Spring Boot API (package-by-feature: `auth`, `user`, `community`, `post`, `comment`, `vote`, `feed`, `outbox`) |
+| `scripts/demo.sh` | the end-to-end demo above |
+| `scripts/perf/` | throwaway feed performance check (100k posts, EXPLAIN ANALYZE, timings) |
 | `docker-compose.yml` | `core` = MySQL + Redis, `full` = core + Qdrant + Redpanda |
-| `spikes/` | Week 0 throwaway spikes and the Boot 4 compatibility suite; see [spikes/README.md](spikes/README.md) |
-| `frontend/` | Angular app (Week 2) |
+| `spikes/` | Week 0 spikes and the Boot 4 compatibility suite; see [spikes/README.md](spikes/README.md) |
+| `frontend/` | Angular app (*planned*, Week 2) |
 
-## Run (core profile)
-
-```
-docker compose --profile core up -d --wait
-export JWT_SECRET="$(head -c 48 /dev/urandom | base64 | tr -d '\n')"   # required: at least 32 bytes
-cd backend
-./mvnw spring-boot:run
-```
-
-`JWT_SECRET` has no default on purpose: the app refuses to start without a secret of at least 32 bytes (256 bits,
-the minimum for HS256). Spring Boot does not read `.env`, so export it in the shell that runs the app.
-Database defaults (database `community`, user `community`) are local-dev values; copy `.env.example` to `.env`
-to change the Compose ones. If something already uses port 3306, set `DB_PORT` in `.env` and also
-`export DB_PORT=...` for the app.
-
-## API (so far)
+## API
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
 | POST | `/api/auth/register` | public | email is trimmed and lower-cased; password 8 to 72 UTF-8 bytes; `409` if the email exists (also under concurrent requests) |
 | POST | `/api/auth/login` | public | returns a 24h HS256 bearer token; an unknown email and a wrong password give the identical `401` |
-| GET | `/api/me` | bearer token | id, email, createdAt |
-| GET | `/api/communities` | public | the seeded communities (no create endpoint) |
-| POST | `/api/communities/{slug}/posts` | bearer token | title 1 to 300 characters, body 1 to 10,000; the author is the token's user, never the request body; `404` for an unknown slug. Inserts the post and one `post.created` outbox row in one transaction |
-| GET | `/api/posts/{id}` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. **At most 200 top-level comments are returned** (best first); replies are returned for those only, and there is no paging yet |
-| POST | `/api/posts/{id}/comments` | bearer token | body 1 to 10,000 characters; `404` if the post does not exist |
-| POST | `/api/comments/{id}/replies` | bearer token | `404` if the comment does not exist; `400` if it is itself a reply (two levels only); the reply's post comes from its parent |
-| GET | `/api/communities/{slug}/feed?page=0&size=20` | public | hot ranking `score / (age_hours + 2)^1.5` (fractional hours, computed at query time from the app clock, last 7 days only, ties by id DESC). `page` >= 0, `size` 1 to 50, else `400`; unknown slug `404`. Items: id, title, bodyPreview (200 chars), score, authorId, communityId, createdAt, commentCount. Offset paging: under concurrent votes a row can repeat or be skipped between pages. Not cached yet |
-| PUT | `/api/posts/{id}/vote`, `/api/comments/{id}/vote` | bearer token | body `{"value": 1 \| -1 \| 0}` is the desired state (0 removes the vote); anything else is `400`, an unknown target `404`. Returns `{score, myVote}`. Idempotent. Voting on your own post or comment is allowed |
-| GET | `/v3/api-docs` | public | live OpenAPI document (springdoc 3.2.0) |
-| GET | `/swagger-ui.html` | public | Swagger UI; use "Authorize" with the token from `/api/auth/login` |
+| GET | `/api/me` | token | id, email, createdAt |
+| GET | `/api/communities` | public | the seeded communities (there is no create endpoint) |
+| POST | `/api/communities/{slug}/posts` | token | title 1 to 300 characters, body 1 to 10,000; the author is the token's user, never the request body; `404` for an unknown slug. Inserts the post and one `post.created` outbox row in one transaction |
+| GET | `/api/communities/{slug}/feed?page=0&size=20` | public | hot ranking, last 7 days only (see below). `page` >= 0, `size` 1 to 50, else `400`. Items: id, title, bodyPreview (200 chars), score, authorId, communityId, createdAt, commentCount. Not cached yet |
+| GET | `/api/posts/{id}` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. **At most 200 top-level comments are returned**, best first; replies only for those; no paging yet |
+| POST | `/api/posts/{id}/comments` | token | body 1 to 10,000 characters; `404` if the post does not exist |
+| POST | `/api/comments/{id}/replies` | token | `404` if the comment does not exist; `400` if it is itself a reply (two levels only) |
+| PUT | `/api/posts/{id}/vote`, `/api/comments/{id}/vote` | token | body `{"value": 1 \| -1 \| 0}` is the desired state (0 removes the vote); anything else `400`, unknown target `404`. Returns `{score, myVote}`. Idempotent. Voting on your own post or comment is allowed |
+| GET | `/v3/api-docs`, `/swagger-ui.html` | public | OpenAPI document (springdoc 3.2.0) and Swagger UI |
 | GET | `/actuator/health` | public | |
 
-Responses identify authors by `authorId` only; no response contains an email or any other user field.
+Responses identify authors by `authorId` only; no response contains an email or any other user field. Every error is an
+RFC 9457 `application/problem+json` body, except a rejected CORS request (the framework answers that one with plain
+text). Only `http://localhost:4200` may call the API from a browser. All times are UTC (`2026-03-01T10:15:30.123Z`).
 
-Every error is an RFC 9457 `application/problem+json` body, except a rejected CORS request (the framework answers
-that one with plain text). Only `http://localhost:4200` may call the API from a browser (`CORS_ALLOWED_ORIGIN` overrides it).
+## Architecture (today, and what is planned)
 
-## Votes: how they stay correct
+```
+ Angular app [planned, Week 2]
+        |  JWT in the Authorization header, CORS limited to one origin
+        v
+ Spring Boot API  [built] ---------------- Redis [in Compose; feed cache planned, Week 2]
+   auth . posts . comments . votes . feed
+        |
+        |  post + outbox row in ONE transaction  [built]
+        v
+      MySQL 8.4  [built]
+        |
+        |  outbox publisher (SKIP LOCKED)        [planned, Week 3]
+        v
+   Redpanda topic post.created                   [planned, Week 3]
+        |
+        v
+   embedding consumer (ONNX, Spring AI) --> Qdrant      [planned, Week 3]
+        |
+   search: Qdrant top-K, or MySQL FULLTEXT when the vector path fails   [planned, Week 3]
+```
 
-One transaction per vote. It locks the target row (`SELECT ... FOR UPDATE`) first, so all voters on one post queue
-there; then it reads the caller's vote row, applies the 9-case transition table (`VoteTransition`), and changes the
-score with `UPDATE ... SET score = score + :delta`. A stored vote is only 1 or -1. The transaction runs at
-**READ_COMMITTED**: under REPEATABLE READ, locking-reading a vote row that does not exist takes a gap lock, and two
-voters on different posts deadlock on the insert (reproduced: the mixed-storm test fails with "Deadlock found" on
-the first try under REPEATABLE READ and never under READ_COMMITTED). There is no retry loop. The tests assert
-`score == SUM(votes.value)` for every target after parallel storms.
+Today the outbox rows are written and stay unpublished; nothing reads them yet. A post is visible in the feed and
+thread the moment its transaction commits.
+
+## The hot feed
+
+```
+hot = score / (age_hours + 2) ^ 1.5        age_hours = GREATEST(seconds_since_created, 0) / 3600.0   (fractional)
+```
+
+Only posts created in the last 7 days are candidates; ties are broken by `id DESC`. The query is
+`WHERE community_id = :cid AND created_at > :now - INTERVAL 7 DAY ORDER BY <hot> DESC, id DESC LIMIT :limit OFFSET :offset`,
+with `:now` bound from the application's UTC clock (never `NOW()`, so tests can fix the time).
+
+**Why hot is not a stored column.** The value changes every second even when nobody votes, so a stored copy is wrong
+the moment it is written and needs a job to keep refreshing it. Computing it at query time is always correct and
+needs no job. The price is the sort (see the numbers below); the fix, if it is ever needed, is a materialized hot
+value or a Redis sorted set, not a column that is only right at write time.
+
+Details that came from tests: the age is fractional because integer hours would rank a post from 5 minutes ago and one
+from 15 minutes ago identically; `GREATEST(..., 0)` guards a future-dated `created_at`, because without it MySQL fails
+the query (a negative age makes the `POW()` base negative with a fractional exponent) and the endpoint answers 500.
+Paging is offset-based: under concurrent votes a row can repeat or be skipped between page 1 and page 2.
+
+**Known limitation: the 7-day window.** A post older than 7 days is not in any feed, however high its score. It stays
+reachable by its direct link (`GET /api/posts/{id}`) and, in Week 3, through search.
+
+### Feed performance (100,000 posts in one community, one machine, page 0, size 20)
+
+Measured with `scripts/perf/feed-perf.sh` on the author's laptop (MySQL 8.4 in Docker, API from `spring-boot:run`),
+20 timed requests after one warm-up. These are single-user numbers, not a load test.
+
+| Data shape | Posts in the 7-day window | Plan | Rows examined | HTTP p50 | HTTP p95 | max |
+|---|---|---|---|---|---|---|
+| (a) spread over 90 days | 7,717 | range scan on `idx_posts_community_created`, filesort | 7,644 | 41 ms | 54 ms | 57 ms |
+| (b) all inside the last 7 days | 100,000 | **full table scan**, filesort | 100,000 | 162 ms | 191 ms | 250 ms |
+
+Honest reading: the cost of a feed request grows with the **number of posts in the 7-day window**, not with the page
+size, and every page pays it, because the rank is computed and cannot use an index for ordering. Shape (b), the worst
+realistic case, is 9 ms inside the 200 ms p95 target, which is marginal, not comfortable. The first fixes, in order, are a
+cache of page 1 (planned, Week 2: it protects the cache-miss worst case of about 190 ms) and then a materialized hot
+value or a Redis sorted set per community.
+
+## Votes
+
+`PUT .../vote` with `{"value": 1 | -1 | 0}`: the body is the **desired state**, so repeating a request changes nothing.
+A stored vote is only 1 or -1 (0 deletes the row). The score changes by the difference between the new and the old state:
+
+| From | To | Row | Score delta |
+|---|---|---|---|
+| none | 1 | insert 1 | +1 |
+| none | -1 | insert -1 | -1 |
+| none | 0 | nothing | 0 |
+| 1 | 1 | nothing | 0 |
+| -1 | -1 | nothing | 0 |
+| 1 | -1 | update | -2 |
+| 1 | 0 | delete | -1 |
+| -1 | 1 | update | +2 |
+| -1 | 0 | delete | +1 |
+
+The delta is applied in SQL (`UPDATE ... SET score = score + :delta`), never as a read-modify-write in Java.
+`VoteTransition` is this table as a pure function and has a unit test for all 9 rows.
+
+### The locking story
+
+One transaction per vote:
+
+1. `SELECT ... FOR UPDATE` on the **target row** (the post or comment). Every voter on one target queues here, so for a
+   given target there is exactly one vote transaction at a time.
+2. `SELECT ... FOR UPDATE` on the caller's vote row, if any.
+3. Insert, update or delete the vote row, then `score = score + :delta`.
+
+**It runs at READ_COMMITTED, and that was measured, not assumed.** The first design left the default REPEATABLE READ.
+A `FOR UPDATE` read of a vote row that does not exist yet takes a *gap lock* there. Two users voting on *different*
+posts are not serialized by the target lock, their gap locks can overlap, and then each one's `INSERT` waits for the
+other's gap lock. With the concurrency test switched back to REPEATABLE READ, the mixed storm failed with
+`Deadlock found when trying to get lock` on the vote `INSERT` in 2 of 2 runs; at READ_COMMITTED it never deadlocked in
+any run. READ_COMMITTED takes no gap locks for that read and every statement sees the latest committed data, so
+correctness does not depend on the order of statements. There is no retry loop: a deadlock should surface as a failure,
+not be hidden.
+
+The invariant the tests assert after parallel storms: for every target, `score == COALESCE(SUM(votes.value), 0)`.
+Tests: 20 parallel `+1` from one user (one row, score 1), 20 users on one post (20 rows, score 20, returned scores exactly
+1..20), and a mixed storm (8 users x 2 threads x 40 random votes across 3 posts and 2 comments, all HTTP 200). Removing
+the target-row lock or turning the delta into a blind `+1` makes them fail.
 
 ## Not built, on purpose
 
 - Refresh tokens, OAuth, email verification, roles
-- **Login rate limiting or lockout.** A password can be guessed at BCrypt speed; a real deployment would add a
-  limiter (per IP and per account) in front of `/api/auth/login`. Not in the 3-week MVP.
+- **Login rate limiting or lockout.** A password can be guessed at BCrypt speed; a real deployment would put a limiter
+  (per IP and per account) in front of `/api/auth/login`.
+- Community creation (communities are seeded by a migration), moderation, uploads, markdown, notifications
+- Comment depth past one reply, comment paging beyond the first 200 top-level comments
+- Cursor pagination, a stored hot score, cache invalidation on votes
+- Editing or deleting posts and comments
 
-## Test
+## Spring Boot 4 / Spring Security 7 differences that bit
 
-```
-cd backend
-./mvnw verify
-```
+Found while building this, each confirmed by a jar, a compiler error or a test:
 
-The tests start a real MySQL 8.4 with Testcontainers, so Docker must be running. On a 4 GB WSL2 limit this
-fits; see the memory notes in `spikes/README.md`.
+- Starter names: `spring-boot-starter-webmvc` (not `-web`), `spring-boot-starter-security-oauth2-resource-server`
+  (the short name is deprecated), `spring-boot-starter-flyway`, `-webmvc-test`. `TestRestTemplate` is gone; tests use MockMvc.
+- Spring Security 7's DSL is lambda-only (`csrf(c -> c.disable())`, no `.and()`).
+- Jackson 3 is the MVC default (`tools.jackson.*`; the annotations are still `com.fasterxml.jackson.annotation`); Jackson 2
+  is also on the classpath through springdoc. `JsonMapper` is the injectable bean and its exceptions are unchecked.
+- Test annotations moved: `@AutoConfigureMockMvc` is in `org.springframework.boot.webmvc.test.autoconfigure`.
+  Testcontainers 2: `org.testcontainers.mysql.MySQLContainer`, artifact `testcontainers-mysql`.
+- Filter-level 401/403 never reach `@RestControllerAdvice`; the entry point and denied handler delegate to the
+  `handlerExceptionResolver` so they render as ProblemDetail too.
+- Public routes are exact patterns, not `/**` prefixes (a broad pattern silently made future `GET`s public).
+- `JwtTimestampValidator.setAllowEmptyExpiryClaim(true)` lets a signed token without `exp` through; it is set to `false`.
+- Hibernate 7: `Instant` validates against `DATETIME(3)`; a MySQL `TEXT` column needs `@JdbcTypeCode(SqlTypes.LONGVARCHAR)`
+  or schema validation fails; `@Column(insertable = false, updatable = false)` makes `score` read-only (it moves only by SQL deltas).
+- Connector/J 9.7: `connectionTimeZone=UTC` alone does **not** change the session time zone; `forceConnectionTimeZoneToSession=true`
+  is required too (the tests run MySQL at `+05:30` to prove it). `TINYINT(1)` columns are read as `Boolean`.
+- MySQL `DATETIME(3)` **rounds** extra precision, so the clock is `Clock.tickMillis(UTC)`; otherwise a response and a later read
+  disagree in the last digits.
+- Spring Data: a bare `Repository<T, ID>` interface gives a read-only repository, which suits the `@Immutable` community entity.
+- springdoc 3.x is the Boot 4 line (2.8.x is Boot 3); `springdoc-openapi-starter-webmvc-ui` includes the API starter.
 
 ## Pinned versions
 
-Spring Boot 4.1.2, Spring AI 2.0.2, springdoc 3.2.0, Resilience4j 2.4.0 (core modules only), Testcontainers 2.0.5,
-Spring Kafka 4.1.2, Flyway 12.4.0, MySQL 8.4, Redis 7.4, Qdrant v1.18.3, Redpanda v26.2.7.
+Spring Boot 4.1.2, Spring Security 7.1.2, Hibernate 7.4.13, Spring AI 2.0.2 (Week 3), springdoc 3.2.0, Resilience4j 2.4.0
+(core modules only, Week 3), Testcontainers 2.0.5, Spring Kafka 4.1.2 (Week 3), Flyway 12.4.0, Connector/J 9.7.0, MySQL 8.4,
+Redis 7.4, Qdrant v1.18.3 (Week 3), Redpanda v26.2.7 (Week 3).
