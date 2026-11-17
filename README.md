@@ -5,8 +5,8 @@ Spring Boot 4 + MySQL + Redis + Kafka (Redpanda) + Qdrant on the backend, Angula
 local semantic search (ONNX embeddings through Spring AI) with a MySQL FULLTEXT fallback.
 
 **Status: Week 1 in progress.** Done: backend skeleton, Compose `core` profile, CI workflow, the Flyway schema,
-authentication (register, login, `/api/me`), communities, posts, two-level comments, the transactional outbox row and votes.
-Next: the hot feed.
+authentication (register, login, `/api/me`), communities, posts, two-level comments, the transactional outbox row, votes and the hot feed.
+Next (Week 2): feed caching and the Angular app.
 
 ## Layout
 
@@ -44,6 +44,7 @@ to change the Compose ones. If something already uses port 3306, set `DB_PORT` i
 | GET | `/api/posts/{id}` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. **At most 200 top-level comments are returned** (best first); replies are returned for those only, and there is no paging yet |
 | POST | `/api/posts/{id}/comments` | bearer token | body 1 to 10,000 characters; `404` if the post does not exist |
 | POST | `/api/comments/{id}/replies` | bearer token | `404` if the comment does not exist; `400` if it is itself a reply (two levels only); the reply's post comes from its parent |
+| GET | `/api/communities/{slug}/feed?page=0&size=20` | public | hot ranking `score / (age_hours + 2)^1.5` (fractional hours, computed at query time from the app clock, last 7 days only, ties by id DESC). `page` >= 0, `size` 1 to 50, else `400`; unknown slug `404`. Items: id, title, bodyPreview (200 chars), score, authorId, communityId, createdAt, commentCount. Offset paging: under concurrent votes a row can repeat or be skipped between pages. Not cached yet |
 | PUT | `/api/posts/{id}/vote`, `/api/comments/{id}/vote` | bearer token | body `{"value": 1 \| -1 \| 0}` is the desired state (0 removes the vote); anything else is `400`, an unknown target `404`. Returns `{score, myVote}`. Idempotent. Voting on your own post or comment is allowed |
 | GET | `/v3/api-docs` | public | live OpenAPI document (springdoc 3.2.0) |
 | GET | `/swagger-ui.html` | public | Swagger UI; use "Authorize" with the token from `/api/auth/login` |
