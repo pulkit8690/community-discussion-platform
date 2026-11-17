@@ -2,9 +2,9 @@
 
 A Reddit-style discussion platform in one monorepo: communities, posts, two-level comments, votes and a hot-ranked feed.
 Backend: Spring Boot 4.1 (Java 21), MySQL 8.4, Flyway, Spring Security 7 with stateless JWT; Redis, Redpanda and Qdrant are
-in Compose for the next weeks. Planned: Angular UI (Week 2), semantic search with a MySQL
+in Compose for the next weeks. Planned: the feed and thread screens (Week 2), semantic search with a MySQL
 FULLTEXT fallback (Week 3).
-Everything below is what exists **today (Week 2, checkpoint 8: the Redis feed cache and `myVote`)**; anything not built yet is marked *planned*.
+Everything below is what exists **today (Week 2, checkpoint 9: the Angular app has its auth screens and the community list)**; anything not built yet is marked *planned*.
 
 ## Run it
 
@@ -47,6 +47,29 @@ bash scripts/demo.sh        # register -> login -> post -> comment -> reply -> v
 ```
 
 Swagger UI: <http://localhost:8080/swagger-ui.html> (use "Authorize" with the token from `/api/auth/login`).
+
+### Frontend (Angular)
+
+Needs **Node 24.15 or newer** (Angular 22 requires `^22.22.3 || ^24.15.0 || >=26`; Node 24.14 does not work). With the API
+running (above), in another terminal:
+
+```bash
+cd frontend
+npm ci
+npm start                  # http://localhost:4200
+```
+
+The app only ever calls relative `/api/...` URLs. In development `ng serve` proxies them to `http://localhost:8080`
+(`frontend/proxy.conf.json`), so there is no CORS involved; a later nginx container can proxy the same way.
+`npm test` runs the unit tests (Vitest, the Angular CLI default) and `npm run build` produces `frontend/dist`.
+
+The session token is kept in `localStorage` so a reload keeps you signed in. That is readable by any script running on the
+page (an XSS bug would expose it); the mitigations are Angular's default output escaping, no `innerHTML`, no third-party
+scripts, and the 24 h token lifetime. An expired or unreadable stored token is treated as logged out and removed, and a
+`401` from the API clears the session and sends you to `/login?returnUrl=...`.
+
+![Login](docs/screenshots/login.png)
+![Communities](docs/screenshots/communities.png)
 
 ### Environment variables
 
@@ -92,7 +115,8 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | `scripts/perf/` | throwaway feed performance check (100k posts, EXPLAIN ANALYZE, timings) |
 | `docker-compose.yml` | `core` = MySQL + Redis, `full` = core + Qdrant + Redpanda |
 | `spikes/` | Week 0 spikes and the Boot 4 compatibility suite; see [spikes/README.md](spikes/README.md) |
-| `frontend/` | Angular app (*planned*, Week 2) |
+| `frontend/` | Angular 22 app: login, register, community list so far; the feed and thread screens are next |
+| `docs/screenshots/` | screenshots of the running app |
 
 ## API
 
@@ -110,6 +134,8 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | PUT | `/api/posts/{id}/vote`, `/api/comments/{id}/vote` | token | body `{"value": 1 \| -1 \| 0}` is the desired state (0 removes the vote); anything else `400`, unknown target `404`. Returns `{score, myVote}`. Idempotent. Voting on your own post or comment is allowed |
 | GET | `/v3/api-docs`, `/swagger-ui.html` | public | OpenAPI document (springdoc 3.2.0) and Swagger UI |
 | GET | `/actuator/health` | public | |
+
+**Known contract bug:** `/v3/api-docs` describes the vote body `value` as a string enum (`"-1"`, `"0"`, `"1"`); the server accepts only a JSON integer and answers `400` to a string. The Angular client sends a number, as the server wants.
 
 Responses identify authors by `authorId` only; no response contains an email or any other user field. Every error is an
 RFC 9457 `application/problem+json` body, except a rejected CORS request (the framework answers that one with plain
@@ -192,12 +218,12 @@ response as JSON (Jackson, not JDK serialization). Any other page or size never 
   client has 200 ms command and connect timeouts (`spring.data.redis.timeout`, `spring.data.redis.connect-timeout`).
   After a failed read the request does not try to write to Redis again. The Redis health indicator is switched off, so
   a cache outage does not turn `/actuator/health` DOWN.
-- **What an outage costs (measured with the Lettuce client):** a cache-eligible feed request takes about 220 ms instead
-  of about 12 ms while Redis is down but the connection was already open (Lettuce buffers commands during a reconnect
-  until the 200 ms command timeout, so it does not fail fast); 220 to 250 ms when Redis is frozen; and about 20 ms when
-  the app started while Redis was already down (the connect is refused at once). Recovery is automatic: the first request
-  after Redis returns is slow, the next ones are normal. Votes do not touch Redis at all, and creating a post pays at most
-  one timeout.
+- **What an outage costs (measured with the Lettuce client):** Lettuce is set to `REJECT_COMMANDS` while disconnected
+  (`RedisConfig`), so with Redis stopped a cache-eligible feed request takes about 13 ms (the same as a normal request: it
+  just reads MySQL). Before that setting it was about 220 ms, because Lettuce buffered commands during a reconnect until the
+  200 ms command timeout. A **frozen** Redis (connection open, nothing answering) still costs one command timeout, 215 to
+  250 ms per request. Recovery is automatic. Votes do not touch Redis at all, and creating a post pays at most one timeout
+  when Redis is frozen.
 - **Counters:** `feed_cache_hit` and `feed_cache_miss` (Micrometer; a Redis outage counts as a miss). The
   `/actuator/metrics` endpoint is not exposed (only `health` and `info` are), so today the counters are visible to tests and
   to any registry you add later, not over HTTP.
@@ -283,6 +309,6 @@ Found while building this, each confirmed by a jar, a compiler error or a test:
 
 ## Pinned versions
 
-Spring Boot 4.1.2, Spring Security 7.1.2, Hibernate 7.4.13, Lettuce 7.5.2 (via `spring-boot-starter-data-redis`), Spring AI 2.0.2 (Week 3), springdoc 3.2.0, Resilience4j 2.4.0
+Angular 22.2 (TypeScript 6.0, Vitest 5, RxJS 7.8, Node 24.15+), Spring Boot 4.1.2, Spring Security 7.1.2, Hibernate 7.4.13, Lettuce 7.5.2 (via `spring-boot-starter-data-redis`), Spring AI 2.0.2 (Week 3), springdoc 3.2.0, Resilience4j 2.4.0
 (core modules only, Week 3), Testcontainers 2.0.5, Spring Kafka 4.1.2 (Week 3), Flyway 12.4.0, Connector/J 9.7.0, MySQL 8.4,
 Redis 7.4, Qdrant v1.18.3 (Week 3), Redpanda v26.2.7 (Week 3).

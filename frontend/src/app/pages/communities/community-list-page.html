@@ -1,0 +1,25 @@
+<h1>Communities</h1>
+<p class="muted">Pick a community to read what is hot this week.</p>
+
+@if (error(); as e) {
+  <div class="alert" role="alert">
+    <p>{{ e.summary }}</p>
+  </div>
+  <button class="btn btn--quiet" type="button" (click)="load()">Try again</button>
+} @else if (communities(); as list) {
+  <ul class="community-list">
+    @for (c of list; track c.id) {
+      <li class="community-list__item">
+        <a class="community-list__name" [routerLink]="['/c', c.slug]">{{ c.name }}</a>
+        <span class="community-list__slug">c/{{ c.slug }}</span>
+        @if (c.description) {
+          <p class="community-list__description">{{ c.description }}</p>
+        }
+      </li>
+    } @empty {
+      <li class="muted">There are no communities yet.</li>
+    }
+  </ul>
+} @else {
+  <p class="muted" role="status">Loading communities…</p>
+}
