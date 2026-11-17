@@ -1,0 +1,22 @@
+# Build output
+target/
+node_modules/
+dist/
+
+# Local secrets and env (use .env.example as the template)
+.env
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Model files are downloaded at image build time, never committed
+*.onnx

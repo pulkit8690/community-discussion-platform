@@ -1,0 +1,7 @@
+# Normalize line endings in the repo; keep scripts runnable on Linux (CI) and Windows.
+* text=auto
+mvnw text eol=lf
+*.sh text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.onnx binary
