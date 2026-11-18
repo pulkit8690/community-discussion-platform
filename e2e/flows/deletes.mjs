@@ -10,6 +10,22 @@ const slug = `bk_${run}`;
 const COMMUNITY_NAME = `Book Club ${run}`;
 const alice = { name: `alice_${run}`, email: `alice-${run}@example.com`, password: 'correct horse battery' };
 const bob = { name: `bob_${run}`, email: `bob-${run}@example.com`, password: 'correct horse battery' };
+// The "..." menu is on every item for a signed-in person now (Report for other people items); Delete is only the author's.
+async function menuItems(page, trigger) {
+  await trigger.click();
+  await page.locator('[role=menuitem]').first().waitFor();
+  const items = (await page.locator('[role=menuitem]').allInnerTexts()).map((t) => t.trim());
+  await page.keyboard.press('Escape');
+  return items;
+}
+async function menusOffering(page, root, text) {
+  let n = 0;
+  const triggers = page.locator(`${root} app-item-menu button[aria-haspopup=menu]`);
+  for (let i = 0; i < (await triggers.count()); i++) {
+    if ((await menuItems(page, triggers.nth(i))).includes(text)) n++;
+  }
+  return n;
+}
 const A = await newUser(browser);
 const B = await newUser(browser);
 const header = (page) => page.locator('[data-testid="signed-in-as"]').innerText().then((t) => t.trim());
@@ -99,14 +115,14 @@ await A.waitForSelector('[data-testid=comment-body]');
 
 await B.goto(postUrl);
 await B.waitForSelector('[data-testid=comment-author]');
-check((await B.locator('.post app-item-menu').count()) === 0, "B has no menu on A's post");
-check((await B.locator('app-item-menu').count()) === 0, "B has no menu on A's comment");
+check((await menuItems(B, B.locator('.post app-item-menu button[aria-haspopup=menu]').first())).join() === 'Report', "B gets only Report on A's post");
+check((await menusOffering(B, '.comment-list', 'Delete')) === 0, "B is offered Delete on none of A's comments");
 await B.fill('textarea[id^=comment-body-comment]', 'I would pick a novella.');
 await B.click('button:has-text("Comment")');
 await B.waitForFunction(() => document.querySelectorAll('[data-testid=comment-body]').length === 2);
 const authors = await B.locator('[data-testid=comment-author]').allInnerTexts();
 check(authors.includes(`u/${bob.name}`) && authors.includes(`u/${alice.name}`), `comments show ${authors.join(', ')}`);
-check((await B.locator('app-item-menu').count()) === 1, 'B has a menu on exactly one comment: her own');
+check((await menusOffering(B, '.comment-list', 'Delete')) === 1, 'B is offered Delete on exactly one comment: her own');
 await shot(B, '10b-thread-user-b', true);
 
 step('5. Feed card shows u/alice and the menu only for A');
@@ -119,20 +135,20 @@ await shot(A, '10b-feed-card-menu', true);
 await A.keyboard.press('Escape');
 await B.goto(`${BASE}/c/${slug}`);
 await B.waitForSelector('.post-card');
-check((await B.locator('.post-card app-item-menu').count()) === 0, 'feed card: B has no menu');
+check((await menuItems(B, B.locator('.post-card app-item-menu button[aria-haspopup=menu]').first())).join() === 'Report', 'feed card: B gets only Report');
 
 step('6. A deletes the post from the thread (confirm first)');
 await A.goto(postUrl);
 await A.waitForSelector('.post app-item-menu');
 await A.click('.post app-item-menu button[aria-haspopup=menu]');
-await A.click('[role=menuitem]');
+await A.click('[role=menuitem]:has-text("Delete")');
 await A.waitForSelector('[role=dialog]');
 await shot(A, '10b-delete-post-confirm');
 await A.click('[role=dialog] button:has-text("Cancel")');
 await A.locator('[role=dialog]').waitFor({ state: 'detached' });
 check((await A.locator('.post__title').count()) === 1 && (await A.locator('[data-testid=post-body]').innerText()) !== '[deleted]', 'Cancel closes the dialog and deletes nothing');
 await A.click('.post app-item-menu button[aria-haspopup=menu]');
-await A.click('[role=menuitem]');
+await A.click('[role=menuitem]:has-text("Delete")');
 await A.click('[role=dialog] button:has-text("Delete")');
 await A.waitForURL(`${BASE}/c/${slug}`);
 check(true, 'after deleting from the thread, back on the community feed');
@@ -154,14 +170,14 @@ await shot(B, '10b-thread-post-deleted', true);
 
 step('8. B deletes her own comment: [deleted] in place, scroll kept, no vote/reply there');
 await B.setViewportSize({ width: 980, height: 400 });
-await B.click('app-item-menu button[aria-haspopup=menu]');
-await B.click('[role=menuitem]');
+await B.click('.comment:has-text("I would pick a novella") app-item-menu button[aria-haspopup=menu]');
+await B.click('[role=menuitem]:has-text("Delete")');
 await B.waitForSelector('[role=dialog]');
 await B.evaluate(() => window.scrollTo(0, 60));
 const y0 = await B.evaluate(() => window.scrollY);
 await B.click('[role=dialog] button:has-text("Delete")');
 await B.waitForFunction(() => document.querySelectorAll('[data-testid=comment-body]').length === 2 && [...document.querySelectorAll('[data-testid=comment-body]')].some((e) => e.textContent.trim() === '[deleted]'));
-check((await B.locator('app-item-menu').count()) === 0, 'the menu is gone once her comment is deleted');
+check((await menusOffering(B, '.comment-list', 'Delete')) === 0, 'Delete is no longer offered once her comment is deleted');
 check((await B.evaluate(() => window.scrollY)) === y0 && y0 > 0, `scroll position kept (${y0})`);
 const delAuthors = await B.locator('[data-testid=comment-author]').allInnerTexts();
 check(delAuthors.includes('[deleted]') && delAuthors.includes(`u/${alice.name}`), `authors now: ${delAuthors.join(', ')}`);

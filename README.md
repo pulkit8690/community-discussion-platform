@@ -155,6 +155,18 @@ session quietly. A `401` on an *action* (create post, comment, reply, vote) clea
 - **`/u/:username`** karma (post, comment, total; live public content only), and Posts and Comments tabs, paged and **filtered
   for the viewer** by the server (a member of a private community sees that user's posts there, nobody else does). An unknown
   username shows a "No such user" state. The user menu has **Profile** and **Saved**.
+- **Feeds (community, Home, Popular)**: a **Sort** dropdown (Hot, New, Top, Rising, Controversial) and, for Top and Controversial, a
+  **Time** filter; both are in the URL (`?sort=top&t=week`), so Back, Forward and a shared link keep them, and an unknown value means the
+  default. The list scrolls without end (IntersectionObserver, never two requests at once, items de-duplicated by id because offset
+  paging can repeat a row when ranks change, an "end of feed" marker, a loading skeleton, and Try again on an error). Every card has
+  **Save / Saved ✓** (optimistic, with a toast; the state comes from `/api/me/post-states`, so it survives a reload) and a **`···` menu**:
+  *Report* on someone else's post (a dialog with a reason and optional details), *Delete* on your own (confirm dialog), *Remove* for an
+  owner or admin of that community (confirm dialog). Success and failure show as **toasts** (polite for success, assertive for errors).
+- **The thread**: a **comment sort** (Best, Top, New; `?commentSort=`), **collapse/expand** of a top-level comment (`[–]` / `[+]`, with "N replies
+  hidden"), **inline edit** of your own post body or comment with an "edited" label, **Save** on the post and on each comment, and the
+  same `···` menu. A moderator-removed item shows **`[removed]`** (italic, with a left rule, and a note on the post) and a self-deleted one
+  **`[deleted]`** (plain italic), so the two are never confused. *Known limit:* the server has no per-comment saved state, so after a
+  reload a saved comment's button reads "Save" again (saving twice is harmless; `/saved` shows what is saved).
 - **`/communities`** the community list (it used to be `/`).
 - **`/c/:slug`** states: public; private member; **private non-member** (a locked page with the name, the description and
   "Request to join", from the 403 the server sends with the community's public info); **pending** (the same page, saying the
@@ -241,7 +253,7 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | `scripts/search-eval.sh`, `search-eval.tsv` | the search evaluation list used to tune the cut |
 | `scripts/reindex.sh` | rebuild the vector index (needs `ADMIN_KEY`) |
 | `scripts/perf/k6/` | the k6 scenarios and runner; `scripts/perf/feed-perf.sh` is the 100k-post feed check |
-| `e2e/` | real-browser flows (playwright-core + Chrome); `flows/p4-4.mjs` is the three-user check of the shell, membership and admin area (screenshots in `docs/screenshots/p4-4/`); `flows/p4-5.mjs` checks the personal Home, `/saved` and `/u/:username` (screenshots in `docs/screenshots/p4-5/`) |
+| `e2e/` | real-browser flows (playwright-core + Chrome); `flows/p4-4.mjs` is the three-user check of the shell, membership and admin area (screenshots in `docs/screenshots/p4-4/`); `flows/p4-5.mjs` checks the personal Home, `/saved` and `/u/:username` (screenshots in `docs/screenshots/p4-5/`); `flows/p4-5b.mjs` checks Save, sort, infinite scroll, the card menu, comment sort, collapse, inline edit and `[removed]` (screenshots in `docs/screenshots/p4-5b/`) |
 | `backend/Dockerfile`, `frontend/Dockerfile` | the api image (model and tokenizer native baked in) and the web image (nginx) |
 | `docs/` | [PROGRESS.md](docs/PROGRESS.md), [demo-script.md](docs/demo-script.md), [INTERVIEW.md](docs/INTERVIEW.md), screenshots |
 | `scripts/perf/` | throwaway feed performance check (100k posts, EXPLAIN ANALYZE, timings) |

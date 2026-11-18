@@ -18,9 +18,15 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 | P4-3 | vote counts, sorting, karma, profile (backend) | done | 25ebd2c | verify 377 (20 new: FeedSortTest 9, CommentSortTest 5, VoteCountsTest 3, ProfileTest 3); mutation check on the downvotes update caught | `t=all` for top/controversial misses 200 ms at 100k posts (283-468 ms); no index added, logged in README |
 | P4-4 | frontend A: layout and communities | done | (see git log) | verify 384, ng test 91, e2e p4-4 passed (three users, 60+ checks, 18 screenshots in docs/screenshots/p4-4) | `/popular` backend added first (7be4413) |
 | P4-5 | frontend B: **scoped down by the owner** to /saved, /u/:username and a personal Home | done (scoped) | (see git log) | verify 392, ng test 102, e2e p4-5 passed (about 35 checks, 12 screenshots in docs/screenshots/p4-5) | **not built from the original P4-5 plan:** post card menu (save/hide/report/share/edit/delete/remove), sort dropdown with URL state, infinite scroll, comment sort / collapse / inline edit, `[removed]` styling, toasts |
+| P4-5b | UI gaps of P4-5: Save, sort dropdown, infinite scroll, card menu with toasts, comment sort/collapse/inline edit, [removed] styling | done | (see git log) | ng test 126, e2e p4-5b passed (see Measured numbers), 10 screenshots in docs/screenshots/p4-5b | no backend change; Hide is not offered in the UI |
 | P4-6 | polish and proof, v1.1 | todo | | | |
 
 ## Decisions I made on my own
+
+- **P4-5b: Save is a visible text button** on cards and the thread (and a menu item was not duplicated); the menu holds Report, Delete, Remove (and Edit in the thread). **Hide** (backend exists) has no UI.
+- **P4-5b: edit is thread-only.** A feed card has only a 200-character preview, so editing there would overwrite with a truncated body; the author edits inline on the post page.
+- **P4-5b: a locked private community is decided from the person's own membership row**, not from a 403 on the feed, so no feed request is made at all for it.
+- **P4-5b: replaced the `?page=N` pager** of the community, Home and Popular feeds with infinite scroll; profile and saved lists keep their pagers.
 
 - **P4-4: Home is the popular feed.** There is no endpoint for "posts from the communities I joined", so Home and Popular show the same public feed and the page says so; a personalised Home would need a new endpoint (a join over `community_members`). Logged as the documented default.
 - **P4-4: `/popular` is cached** under `feed:popular:p1:s20` (hot, page 0, size 20, 45 s) and evicted by the same events as a community page; it is safe to share because the response never depends on the viewer (private posts are excluded for everybody, members included).
@@ -56,6 +62,8 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 - Windows memory pressure kills test JVMs and vitest workers ("Unable to allocate", exit 134): re-run once; stop the API/dev servers first.
 
 ## Measured numbers
+
+- **P4-5b (2026-11-18):** `ng test` 126 passed (was 102), `ng build` initial 317 kB raw / 87 kB transfer, no backend change. `e2e/flows/p4-5b.mjs` (45 posts, two users, 6 sections, about 55 checks) passed on its third run; the first runs failed on test mistakes (a `data-post-id` read from the wrong element, menu items read before they rendered, `.deleted` is italic too so the check moved to the left rule). The older flows needed changes because the product changed: `deletes` and `p4-4` now expect the `···` menu on other people's items (Report) and a different empty-feed sentence; they pass again. Infinite scroll loaded 47 of 47 posts with no duplicate cards and the end marker.
 
 - **P4-5 (2026-11-18):** `GET /api/feed/home` backend: verify 392 tests, 0 failures (HomeFeedTest 7). Frontend `ng test` 102 passed, `ng build` initial 311.4 kB / 85.6 kB transfer. `e2e/flows/p4-5.mjs` passed on its third run (the first two failed on three mistakes in the script, not the app: a seeded database ranks a brand-new score-0 post below the first 20 hot posts, CSS `text-transform` changes `innerText`, and one wrong expectation). The `p4-4` and `deletes` flows were re-run against the new Home and pass. **GitHub Actions: every run is `startup_failure`; a 3-line `echo hello` workflow on a throwaway branch also failed the same way (then deleted), so it is not `ci.yml`; the cause is account or repository level (a private repo on a user account), see the README CI section. I cannot fix it without touching billing or Actions settings, which the rules forbid.**
 

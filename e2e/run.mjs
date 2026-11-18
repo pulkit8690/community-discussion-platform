@@ -5,7 +5,7 @@
 import { chromium } from 'playwright-core';
 import { chromePath, failures } from './lib.mjs';
 
-const ALL = ['deletes', 'search', 'p4-4', 'p4-5'];
+const ALL = ['deletes', 'search', 'p4-4', 'p4-5', 'p4-5b'];
 const wanted = (process.env.FLOWS || ALL.join(',')).split(',').map((s) => s.trim()).filter(Boolean);
 
 const browser = await chromium.launch({ executablePath: chromePath(), headless: true });

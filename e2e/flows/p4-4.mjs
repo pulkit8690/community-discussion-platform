@@ -54,7 +54,7 @@ export async function run(browser) {
     await P.route('**/api/popular*', (route) => route.fulfill({ json: { items: [], page: 0, size: 20, hasNext: false } }));
     await P.reload();
     await P.waitForSelector('[data-testid=empty-feed]');
-    check((await P.locator('[data-testid=empty-feed]').innerText()).includes('Nothing has been posted this week'), 'empty state text');
+    check((await P.locator('[data-testid=empty-feed]').innerText()).includes('Nothing has been posted in this window'), 'empty state text');
     await shot(P, '02-home-empty');
     await P.unroute('**/api/popular*');
     await P.reload();
