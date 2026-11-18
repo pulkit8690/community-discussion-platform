@@ -1,15 +1,106 @@
 # Community Discussion Platform
 
-A Reddit-style discussion platform in one monorepo, built to be run, read and defended: communities (create and delete,
-with an owner), posts, two-level comments, votes, a hot-ranked feed, soft deletes, **semantic search with a keyword
-fallback**, and an Angular app on top. Spring Boot 4.1 (Java 21), MySQL 8.4, Redis, Redpanda, Qdrant, a local ONNX
-embedding model and Angular 22, all of it running in containers on an 8 GB laptop with WSL2 capped at 4 GB
-(the whole stack idles at about 1 GiB and peaks at about 1.2 GiB under load, see "Measured performance").
+A Reddit-style discussion platform in one monorepo, built to be **run, read and defended**. Communities (public or private, with
+owners, admins and join requests), posts and two-level comments, votes, five feed sorts, saved posts, profiles with karma, reports and
+moderator removal, and **semantic search with a keyword fallback**, behind an Angular 22 app. Spring Boot 4.1 (Java 21), MySQL 8.4, Redis,
+Redpanda, Qdrant, a local ONNX embedding model (no API key, no download at run time) and nginx, all in containers on an 8 GB laptop.
 
-![The feed](docs/screenshots/feed.png)
-![Semantic search: a paraphrase finds a post that has none of the words](docs/screenshots/search-semantic.png)
+| Home (personal feed, sort, Save) | Semantic search | Community, private and locked |
+|---|---|---|
+| ![Infinite-scroll feed with Save](docs/screenshots/p4-5b/03-infinite-scroll-end.png) | ![A paraphrase finds a post that has none of the words](docs/screenshots/search-semantic.png) | ![A private community a non-member cannot read](docs/screenshots/p4-4/08-private-locked.png) |
 
-## Quick start: the whole product in containers
+| Thread: sort, collapse, `[removed]` vs `[deleted]` | Admin area (join requests) | Profile and karma |
+|---|---|---|
+| ![Thread with removed and deleted comments](docs/screenshots/p4-5b/09-removed-and-deleted.png) | ![Join requests](docs/screenshots/p4-4/10-admin-join-requests.png) | ![Profile](docs/screenshots/p4-5/09-profile-owner.png) |
+
+More: [docs/FINAL-PROOF.md](docs/FINAL-PROOF.md) (every command run and its result), [docs/PROGRESS.md](docs/PROGRESS.md) (decisions, surprises, numbers),
+[docs/demo-script.md](docs/demo-script.md) (a 60-second walkthrough), [docs/INTERVIEW.md](docs/INTERVIEW.md) (15 questions with answers).
+
+## Quick start (one command)
+
+```bash
+export JWT_SECRET="$(openssl rand -base64 48)"      # required, at least 32 bytes: generate your own, never reuse an example
+export ADMIN_KEY="$(openssl rand -hex 24)"          # optional: enables reindex and /actuator/metrics
+docker compose --profile full up --build -d --wait  # MySQL, Redis, Redpanda, Qdrant v1.18.3, the API, nginx
+bash scripts/seed.sh                                # about 90 posts through the API (needs curl and jq)
+```
+
+Open <http://localhost:8081>. Needs Docker with about 3 GB free. Measured on the author's laptop: a cold build of both images (no cache) took
+**5 min 51 s**, the stack was healthy **80 s** after `up`, and it idles at about **1.05 GiB**. Windows `cmd`, ports and secrets: see below.
+Stop it with `docker compose --profile full down` (add `-v` to forget the data).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  B["Browser<br/>Angular 22"] -->|"HTTPS /api, JWT"| N["nginx<br/>static + proxy"]
+  N --> A["Spring Boot API<br/>Java 21, -Xmx768m<br/>ONNX embedder in-process"]
+  A -->|"feed page 1 cache, 45 s"| R[("Redis")]
+  A -->|"post + outbox row,<br/>one transaction"| M[("MySQL 8.4")]
+  M -.->|"outbox publisher<br/>SKIP LOCKED, acks=all"| K{{"Redpanda<br/>post.created"}}
+  K -->|"embedding consumer<br/>circuit breaker, pause/resume"| Q[("Qdrant v1.18.3<br/>384-d cosine")]
+  A -->|"search: embed query, top K,<br/>relative cut"| Q
+  A -.->|"any failure: FULLTEXT<br/>servedBy = fulltext"| M
+  M -.->|"POST /api/admin/reindex"| Q
+```
+
+The write path (auth, posts, comments, votes, moderation) is synchronous and strongly consistent in MySQL; the post and its outbox row commit
+together. Indexing is asynchronous and idempotent (deterministic point ids), so a post reaches the vector index within a second or two and a
+dead Qdrant or model only degrades search to the keyword path; it never fails a write. One authorization predicate (`PostVisibility`) is used
+by every feed, thread, search, profile and saved query, and authorization always runs before any cache read.
+
+## Features
+
+- **Communities:** public and private, owner / admin / member roles, join requests, locked page for non-members, admin area (members, requests, reports), type-the-name delete.
+- **Posts and comments:** two levels, edit with an "edited" label, soft delete (`[deleted]`) and moderator removal (`[removed]`), reports, save and hide.
+- **Votes:** one row per user and target, locked target-then-vote transaction, up and down counts next to the score, and a concurrency test that proves it.
+- **Feeds:** hot, new, top, rising, controversial with a time filter (capped at 365 days), Home (joined communities, public fallback), Popular, infinite scroll, a Redis cache for hot page one.
+- **Comments:** best (Wilson lower bound), top, new; collapse and expand.
+- **Search:** semantic (local MiniLM, Qdrant) with a relative score cut, and a MySQL FULLTEXT fallback that says `servedBy: fulltext`.
+- **People:** profiles with karma, a saved list, toasts, a responsive shell with a drawer on narrow screens.
+
+## Proof, in numbers
+
+| Check | Result |
+|---|---|
+| `./mvnw verify` (Testcontainers: MySQL 8.4 on a +05:30 server, Redis, Redpanda, Qdrant) | 392 tests, 0 failures, 0 errors, 0 skipped |
+| `ng test` (Vitest) | 126 tests in 19 files, all passed |
+| `scripts/demo.sh` against the containers | passed, steps 0 to 16 |
+| Playwright flows against the containers (`deletes`, `search`, `p4-4`, `p4-5`, `p4-5b`) | all 5 passed, see [FINAL-PROOF](docs/FINAL-PROOF.md) |
+| Search quality (15 labelled queries, 88 seeded posts) | expected post at rank 1 for 12, rank 2 for 2, rank 3 for 1 |
+| CI (GitHub Actions) | **blocked** by account billing or settings: every run, even a 3-line workflow, ends `startup_failure` |
+
+### Benchmarks
+
+Laptop numbers on the containerised stack, one machine, single user; see "Measured performance" and "Feed performance" below for the method.
+
+| Scenario (k6, 30 s) | p50 | p95 | Target p95 |
+|---|---|---|---|
+| Feed, cache hit | 5 ms | 10 to 14 ms (warm; 205 ms in the first seconds after an API restart) | 200 ms |
+| Feed, cache miss | 7 ms | 15 ms | 200 ms |
+| Thread | 4.9 ms | 13.7 ms | 200 ms |
+| Search (vector) | 19 ms | 86 ms | 2000 ms |
+| First search after a restart / 30 distinct warm queries | 553 ms / 38 ms | 119 ms (warm) | 2000 ms |
+
+Feed with **100,000 posts in one community**, uncached, p50 / p95: `new` 10 to 12 / 12 to 17 ms, `rising` 16 to 63 / 26 to 77 ms, `hot` 55 to 158 / 114 to 168 ms,
+`top` and `controversial` for a week 35 to 142 / 41 to 180 ms, `t=all` (capped at 365 days) 86 to 145 / 111 to 229 ms; the plan for each is under "Feed performance".
+
+## Known limits
+
+- **Saved comments:** the server has no per-comment saved state, so after a reload a saved comment's button reads "Save" again (saving twice is harmless; `/saved` is the truth).
+- **No Hide button:** hiding a post exists in the API (`PUT /api/posts/{id}/hide`) and is respected in lists, but the UI does not offer it.
+- **Feed index as the next step:** `top` and `controversial` with `t=all` (a 365-day window) scan a whole big community; at 100,000 posts in one community p95 is 135 to 229 ms. An index on `(community_id, score, id)` would serve top, a materialised hot value would serve the rest; neither is built.
+- **Gibberish queries can still return vector hits** (the top hit always survives the relative cut); FULLTEXT only serves on an error, a timeout or an empty vector result.
+- **Home** shows the public feed until you join a community; there is no recommendation.
+- **Offset paging** can repeat or skip a row when ranks change between pages (the list de-duplicates by id).
+
+## Secrets
+
+`JWT_SECRET` (at least 32 bytes) and `ADMIN_KEY` are yours to generate: `openssl rand -base64 48` and `openssl rand -hex 24`
+(Windows PowerShell: `[Convert]::ToBase64String((1..48 | % { Get-Random -Max 256 }) -as [byte[]])`). Nothing secret is committed; `.env.example` lists the variables.
+
+
+## Quick start details: ports, Windows and the first build
 
 You need **Docker** (Compose v2), about 3 GB of free memory for it, and free ports 8081 (web), 8080 (API), 3306, 6379,
 6333/6334 and 19092. Nothing else: Java, Maven and Node are only needed to develop (the images build everything).
@@ -22,8 +113,8 @@ bash scripts/seed.sh                                                  # about 90
 ```
 
 Open <http://localhost:8081>. Windows cmd: `set JWT_SECRET=<32+ characters>` instead of the export. The first `--build` takes
-about 7 minutes on a normal connection (a cold clone measured 401 s: Maven dependencies, the Angular build, the 90 MB model with its SHA-256 check); the stack then starts in about
-85 seconds. **If port 3306 is taken** (a local MySQL is the usual cause), `export DB_PORT=3307` first (same shell, see "If port 3306 is taken"). Stop with `docker compose --profile full down` (add `-v` to forget the data).
+about 6 minutes on a normal connection (measured again for the final proof: **5 min 51 s** with no cache, earlier 401 s on a clean clone: Maven dependencies, the Angular build, the 90 MB model with its SHA-256 check); the stack then becomes healthy in about
+80 seconds. **If port 3306 is taken** (a local MySQL is the usual cause), `export DB_PORT=3307` first (same shell, see "If port 3306 is taken"). Stop with `docker compose --profile full down` (add `-v` to forget the data).
 
 Then try: search **how do I cache a feed** (a post that never uses those words comes up), stop Qdrant with
 `docker pause <project>-qdrant-1` and search again (the badge turns to *keyword fallback*), and see

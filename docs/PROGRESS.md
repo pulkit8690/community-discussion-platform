@@ -19,7 +19,7 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 | P4-4 | frontend A: layout and communities | done | (see git log) | verify 384, ng test 91, e2e p4-4 passed (three users, 60+ checks, 18 screenshots in docs/screenshots/p4-4) | `/popular` backend added first (7be4413) |
 | P4-5 | frontend B: **scoped down by the owner** to /saved, /u/:username and a personal Home | done (scoped) | (see git log) | verify 392, ng test 102, e2e p4-5 passed (about 35 checks, 12 screenshots in docs/screenshots/p4-5) | **not built from the original P4-5 plan:** post card menu (save/hide/report/share/edit/delete/remove), sort dropdown with URL state, infinite scroll, comment sort / collapse / inline edit, `[removed]` styling, toasts |
 | P4-5b | UI gaps of P4-5: Save, sort dropdown, infinite scroll, card menu with toasts, comment sort/collapse/inline edit, [removed] styling | done | (see git log) | ng test 126, e2e p4-5b passed (see Measured numbers), 10 screenshots in docs/screenshots/p4-5b | no backend change; Hide is not offered in the UI |
-| P4-6 | polish and proof, v1.1 | todo | | | |
+| P4-6 | final proof against the real containers | done (scoped) | (see git log) | verify 392, ng test 126, demo + 5 e2e flows passed on the containers; see docs/FINAL-PROOF.md | **not done from the original P4-6 plan:** dark theme, an accessibility pass, a v1.1 tag (the owner asked for the proof, README and FINAL-PROOF only); CI still blocked |
 
 ## Decisions I made on my own
 
@@ -62,6 +62,8 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 - Windows memory pressure kills test JVMs and vitest workers ("Unable to allocate", exit 134): re-run once; stop the API/dev servers first.
 
 ## Measured numbers
+
+- **P4-6 (2026-11-18), real containers:** cold `build --no-cache` 5m51s, healthy 80 s after `up`, idle 1.07 GiB, API image 483 MB (inspect) and web 93 MB. demo.sh and all five Playwright flows passed on the containers (266 checks). Search: expected post rank 1 for 12 of 15 labelled queries, 2 for two, 3 for one at cut 0.6; first search after restart 553 ms, warm p50 38 ms; reindex twice kept 88 points. k6: first feed_hit run p95 205.5 ms (cold JVM after a restart), warm re-runs 13.5 and 10.5 ms. Details and the commands: docs/FINAL-PROOF.md.
 
 - **P4-5b (2026-11-18):** `ng test` 126 passed (was 102), `ng build` initial 317 kB raw / 87 kB transfer, no backend change. `e2e/flows/p4-5b.mjs` (45 posts, two users, 6 sections, about 55 checks) passed on its third run; the first runs failed on test mistakes (a `data-post-id` read from the wrong element, menu items read before they rendered, `.deleted` is italic too so the check moved to the left rule). The older flows needed changes because the product changed: `deletes` and `p4-4` now expect the `···` menu on other people's items (Report) and a different empty-feed sentence; they pass again. Infinite scroll loaded 47 of 47 posts with no duplicate cards and the end marker.
 
