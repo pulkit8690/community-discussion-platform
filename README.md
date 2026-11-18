@@ -145,9 +145,16 @@ session quietly. A `401` on an *action* (create post, comment, reply, vote) clea
   sidebar is a drawer behind a menu button and the card moves above the feed. *Your communities* comes from the same list call as
   the community list (the server fills `myMembership` for a caller with a token), so there is no extra endpoint. **Create post** goes
   to the composer of the community being viewed, else to the community list to pick one.
-- **`/` (Home) and `/popular`** the hot feed across all public communities (`GET /api/popular`), with a loading skeleton, an empty
-  state and an error with Retry. **Home is not personalised**: there is no "posts from my communities" endpoint yet, so it shows
-  the same public feed as Popular; private communities never appear. Paging is `?page=N` for now (infinite scroll is P4-5).
+- **`/popular`** the hot feed across all public communities (`GET /api/popular`), with a loading skeleton, an empty state and an
+  error with Retry; private communities never appear. Paging is `?page=N`.
+- **`/` (Home)** for a signed-in person: hot posts from the communities they **joined** (`GET /api/feed/home`, private ones they are
+  a member of included). With no joined community the server sends the public feed and the page says "you have not joined any
+  community yet, so this is the public feed"; a visitor who is not signed in gets the public feed with a note to log in.
+- **`/saved`** (login needed: a visitor gets a log-in link and no request is made) the saved posts and comments, newest save
+  first, with loading, empty and error states and Unsave.
+- **`/u/:username`** karma (post, comment, total; live public content only), and Posts and Comments tabs, paged and **filtered
+  for the viewer** by the server (a member of a private community sees that user's posts there, nobody else does). An unknown
+  username shows a "No such user" state. The user menu has **Profile** and **Saved**.
 - **`/communities`** the community list (it used to be `/`).
 - **`/c/:slug`** states: public; private member; **private non-member** (a locked page with the name, the description and
   "Request to join", from the 403 the server sends with the community's public info); **pending** (the same page, saying the
@@ -234,7 +241,7 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | `scripts/search-eval.sh`, `search-eval.tsv` | the search evaluation list used to tune the cut |
 | `scripts/reindex.sh` | rebuild the vector index (needs `ADMIN_KEY`) |
 | `scripts/perf/k6/` | the k6 scenarios and runner; `scripts/perf/feed-perf.sh` is the 100k-post feed check |
-| `e2e/` | real-browser flows (playwright-core + Chrome); `flows/p4-4.mjs` is the three-user check of the shell, membership and admin area (screenshots in `docs/screenshots/p4-4/`) |
+| `e2e/` | real-browser flows (playwright-core + Chrome); `flows/p4-4.mjs` is the three-user check of the shell, membership and admin area (screenshots in `docs/screenshots/p4-4/`); `flows/p4-5.mjs` checks the personal Home, `/saved` and `/u/:username` (screenshots in `docs/screenshots/p4-5/`) |
 | `backend/Dockerfile`, `frontend/Dockerfile` | the api image (model and tokenizer native baked in) and the web image (nginx) |
 | `docs/` | [PROGRESS.md](docs/PROGRESS.md), [demo-script.md](docs/demo-script.md), [INTERVIEW.md](docs/INTERVIEW.md), screenshots |
 | `scripts/perf/` | throwaway feed performance check (100k posts, EXPLAIN ANALYZE, timings) |

@@ -17,7 +17,7 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 | P4-2 | edit, save/hide, report, moderator removal (backend) | done | a33bb0f | verify 349 (16 new: EditTest 4, ModerationTest 5, ReportTest 3, LibraryTest 3, schema 1) | |
 | P4-3 | vote counts, sorting, karma, profile (backend) | done | 25ebd2c | verify 377 (20 new: FeedSortTest 9, CommentSortTest 5, VoteCountsTest 3, ProfileTest 3); mutation check on the downvotes update caught | `t=all` for top/controversial misses 200 ms at 100k posts (283-468 ms); no index added, logged in README |
 | P4-4 | frontend A: layout and communities | done | (see git log) | verify 384, ng test 91, e2e p4-4 passed (three users, 60+ checks, 18 screenshots in docs/screenshots/p4-4) | `/popular` backend added first (7be4413) |
-| P4-5 | frontend B: posts, comments, discovery | todo | | | |
+| P4-5 | frontend B: **scoped down by the owner** to /saved, /u/:username and a personal Home | done (scoped) | (see git log) | verify 392, ng test 102, e2e p4-5 passed (about 35 checks, 12 screenshots in docs/screenshots/p4-5) | **not built from the original P4-5 plan:** post card menu (save/hide/report/share/edit/delete/remove), sort dropdown with URL state, infinite scroll, comment sort / collapse / inline edit, `[removed]` styling, toasts |
 | P4-6 | polish and proof, v1.1 | todo | | | |
 
 ## Decisions I made on my own
@@ -56,6 +56,8 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 - Windows memory pressure kills test JVMs and vitest workers ("Unable to allocate", exit 134): re-run once; stop the API/dev servers first.
 
 ## Measured numbers
+
+- **P4-5 (2026-11-18):** `GET /api/feed/home` backend: verify 392 tests, 0 failures (HomeFeedTest 7). Frontend `ng test` 102 passed, `ng build` initial 311.4 kB / 85.6 kB transfer. `e2e/flows/p4-5.mjs` passed on its third run (the first two failed on three mistakes in the script, not the app: a seeded database ranks a brand-new score-0 post below the first 20 hot posts, CSS `text-transform` changes `innerText`, and one wrong expectation). The `p4-4` and `deletes` flows were re-run against the new Home and pass. **GitHub Actions: every run is `startup_failure`; a 3-line `echo hello` workflow on a throwaway branch also failed the same way (then deleted), so it is not `ci.yml`; the cause is account or repository level (a private repo on a user account), see the README CI section. I cannot fix it without touching billing or Actions settings, which the rules forbid.**
 
 - **P4-4 (2026-11-18):** `GET /api/popular` backend: verify 384 tests, 0 failures (PopularFeedTest 5, FeedSortTest 10). Frontend: `ng test` 91 passed (was 74), `ng build` initial 310.6 kB raw / 85.5 kB transfer. The Playwright check `e2e/flows/p4-4.mjs` against `ng serve` + `spring-boot:run` passed on the second run: step 5 calls ten admin/membership endpoints with Bob's token (an outsider of the private community and a plain member of the public one), every one answered 403, and no token answered 401. The existing `deletes` flow was updated for the moved delete button and the inline 409 and passes. The `search` flow was NOT run (it needs the full container stack with Qdrant).
 
