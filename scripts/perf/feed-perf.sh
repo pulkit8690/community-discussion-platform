@@ -13,7 +13,7 @@
 # Prerequisites: `docker compose --profile core up -d --wait` and the API running against it
 # (JWT_SECRET exported, DB_PORT matching .env). It writes to the dev database, in its own community and user.
 #
-# Usage: scripts/perf/feed-perf.sh [spread|recent|both] [sort ...]    env: APP_URL (default http://localhost:8080), EXPLAIN=0 to skip the plans
+# Usage: scripts/perf/feed-perf.sh [spread|recent|years|both] [sort ...]    env: APP_URL (default http://localhost:8080), EXPLAIN=0 to skip the plans
 #   e.g. scripts/perf/feed-perf.sh both hot new top rising controversial
 
 set -euo pipefail
@@ -79,7 +79,7 @@ sort_window() { # the WHERE fragment; top and controversial are measured with t=
     new)                         echo "" ;;
     rising)                      echo "AND created_at > @now - INTERVAL 24 HOUR" ;;
     top|controversial)           echo "AND created_at > @now - INTERVAL 7 DAY" ;;
-    top_all|controversial_all)   echo "" ;;
+    top_all|controversial_all)   echo "AND created_at > @now - INTERVAL 365 DAY" ;;   # t=all is capped at one year (FeedPeriod.ALL)
   esac
 }
 sort_url() { # query string for the request
@@ -154,9 +154,10 @@ run_shape() { # $1 = name, $2 = seconds to spread over
 }
 
 case "$SHAPE" in
+  years)  run_shape "spread over 3 years (about a third inside the 365-day cap)" 94608000 ;;
   spread) run_shape "spread over 90 days" 7776000 ;;
   recent) run_shape "all inside the last 7 days" 600000 ;;
   both)   run_shape "spread over 90 days" 7776000; run_shape "all inside the last 7 days" 600000 ;;
-  *) echo "usage: $0 [spread|recent|both] [sort ...]" >&2; exit 1 ;;
+  *) echo "usage: $0 [spread|recent|years|both] [sort ...]" >&2; exit 1 ;;
 esac
 echo "cleaned up: perf community, its posts and the perf user were deleted"

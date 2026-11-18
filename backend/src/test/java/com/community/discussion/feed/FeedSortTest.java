@@ -97,6 +97,16 @@ class FeedSortTest extends AbstractContentTest {
     }
 
     @Test
+    void tAllIsCappedAtOneYear() throws Exception {
+        long recent = insertPost(5, 3, ago(Duration.ofDays(364)));
+        long ancient = insertPost(900, 0, ago(Duration.ofDays(400)));          // older than a year: never a candidate
+        assertThat(ids("?sort=top&t=all")).containsExactly(recent);
+        assertThat(ids("?sort=top&t=year")).containsExactly(recent);
+        assertThat(ids("?sort=controversial&t=all")).containsExactly(recent);
+        assertThat(ids("?sort=new")).as("new has no window").containsExactly(recent, ancient);
+    }
+
+    @Test
     void tiesAreBrokenByIdDescendingForEverySort() throws Exception {
         long first = insertPost(5, 0, ago(Duration.ofHours(2)));
         long second = insertPost(5, 0, ago(Duration.ofHours(2)));
