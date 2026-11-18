@@ -12,7 +12,10 @@
       <h1>c/{{ slug() }}</h1>
     }
 
-    @if (locked() && community.hasValue()) {
+    @if (community.error() && !community.hasValue()) {
+      <div class="alert" role="alert"><p>Could not load this community.</p></div>
+      <button class="btn btn--quiet" type="button" (click)="community.reload()">Try again</button>
+    } @else if (locked() && community.hasValue()) {
       @let c = community.value();
       <section class="locked" data-testid="locked-community" aria-labelledby="locked-title">
         <h2 id="locked-title">This community is private</h2>
@@ -26,70 +29,20 @@
         }
         <app-membership-button [community]="c" (changed)="membershipChanged()" />
       </section>
-    } @else {
+    } @else if (community.hasValue()) {
       <div id="new-post">
         <app-post-composer [slug]="slug()" />
       </div>
 
-      @if (errorView(); as e) {
-        <div class="alert" role="alert"><p>{{ e.summary }}</p></div>
-        <button class="btn btn--quiet" type="button" (click)="feed.reload()">Try again</button>
-      } @else if (feed.hasValue()) {
-        @let f = feed.value();
-        @if (f.items.length === 0) {
-          <div class="empty" data-testid="empty-feed">
-            @if (pageNumber() === 0) {
-              <p><strong>Nothing here yet.</strong></p>
-              <p class="muted">
-                The feed shows posts from the <strong>last 7 days</strong>, hottest first. Older posts are not listed; they stay
-                reachable by their direct link. Be the first to post something this week.
-              </p>
-            } @else {
-              <p><strong>No posts on this page.</strong></p>
-              <p><a [routerLink]="['/c', slug()]">Back to the first page</a></p>
-            }
-          </div>
-        } @else {
-          <ol class="feed" aria-label="Posts, hottest first">
-            @for (item of f.items; track item.id) {
-              <li class="post-card">
-                <div class="post-card__score" title="Score (voting happens on the post page)">
-                  <span class="visually-hidden">Score: </span>{{ item.score }}
-                </div>
-                <div class="post-card__main">
-                  <h2 class="post-card__title"><a [routerLink]="['/posts', item.id]">{{ item.title }}</a></h2>
-                  <p class="post-card__preview">{{ previewText(item.bodyPreview) }}</p>
-                  <p class="post-card__meta">
-                    u/{{ item.authorName }} · <app-time-ago [iso]="item.createdAt" /> ·
-                    <a [routerLink]="['/posts', item.id]">{{ item.commentCount }} {{ item.commentCount === 1 ? 'comment' : 'comments' }}</a>
-                    @if (isMine(item.authorId)) {
-                      <app-item-menu label="post" (deleteRequested)="askDeletePost(item.id)" />
-                    }
-                  </p>
-                </div>
-              </li>
-            }
-          </ol>
-        }
+      <app-sort-bar [sort]="currentSort()" [period]="currentPeriod()" (changed)="choose($event.sort, $event.period)" />
 
-        @if (pageNumber() > 0 || f.hasNext) {
-          <nav class="pager" aria-label="Feed pages">
-            @if (pageNumber() > 0) {
-              <a class="btn btn--quiet" [routerLink]="['/c', slug()]" [queryParams]="pageParams(pageNumber() - 1)">Previous</a>
-            } @else {
-              <span class="pager__spacer"></span>
-            }
-            <span class="muted">Page {{ pageNumber() + 1 }}</span>
-            @if (f.hasNext) {
-              <a class="btn btn--quiet" [routerLink]="['/c', slug()]" [queryParams]="pageParams(pageNumber() + 1)">Next</a>
-            } @else {
-              <span class="pager__spacer"></span>
-            }
-          </nav>
-        }
-      } @else {
-        <p class="muted" role="status">Loading the feed…</p>
-      }
+      <app-feed-list [source]="source()" [resetKey]="resetKey()" [ariaLabel]="'Posts, ' + currentSort()">
+        <p><strong>Nothing here yet.</strong></p>
+        <p class="muted">
+          Hot shows posts from the <strong>last 7 days</strong>, Rising the last day, and Top and Controversial the time filter you pick.
+          Try New or a longer time filter, or be the first to post.
+        </p>
+      </app-feed-list>
     }
   </div>
 
@@ -99,14 +52,3 @@
     </aside>
   }
 </div>
-
-@if (deleting(); as target) {
-  <app-confirm-dialog
-    heading="Delete this post?"
-    message="The title stays, but the text and your name are removed. Comments stay readable. This cannot be undone."
-    [busy]="deleteBusy()"
-    [error]="deleteError()"
-    (confirmed)="confirmDelete()"
-    (cancelled)="cancelDelete()"
-  />
-}

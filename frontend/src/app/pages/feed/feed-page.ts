@@ -1,138 +1,90 @@
-import { Component, computed, input } from '@angular/core';
-
-import { rxResource } from '@angular/core/rxjs-interop';
-import { inject } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { FeedApi } from '../../api/feed-api';
-import { TimeAgo } from '../../components/time-ago';
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { Observable, map, tap } from 'rxjs';
+import { FeedApi, FeedPeriodName, FeedSortName, usesPeriod } from '../../api/feed-api';
+import { FEED_PAGE_SIZE, FeedList, FeedPageResult } from '../../components/feed-list';
+import { SortBar, parsePeriod, parseSort } from '../../components/sort-bar';
 import { AuthService } from '../../core/auth.service';
-import { describeError } from '../../core/problem';
-
-const PAGE_SIZE = 20; // the shape the server caches
 
 /**
- * Popular: the hot feed across every PUBLIC community (GET /api/popular). Home: for a signed-in person the hot posts of the
- * communities they joined (GET /api/feed/home); when they joined none the server answers with the public feed and
- * personalised=false, and the page says so. A visitor who is not signed in gets the public feed. The page number lives in the
- * URL (?page=N).
+ * Popular: the feed across every PUBLIC community (GET /api/popular). Home: for a signed-in person the posts of the communities
+ * they joined (GET /api/feed/home); when they joined none the server answers with the public feed and personalised=false, and
+ * the page says so. A visitor who is not signed in gets the public feed. The sort and time filter are in the URL (?sort=&t=);
+ * the list scrolls without end (see FeedList).
  */
 @Component({
   selector: 'app-feed-page',
-  imports: [RouterLink, TimeAgo],
+  imports: [RouterLink, FeedList, SortBar],
   styleUrl: './feed-page.css',
   template: `
     <h1>{{ mode() === 'popular' ? 'Popular' : 'Home' }}</h1>
     <p class="muted">
-      @if (mode() === 'home' && auth.isLoggedIn() && (!feed.hasValue() || personalised())) {
-        The hottest posts of the last 7 days from your communities.
+      @if (isHome() && auth.isLoggedIn() && personalised() !== false) {
+        Posts from your communities.
       } @else {
-        The hottest posts of the last 7 days across all public communities.
+        Posts from all public communities.
       }
     </p>
     @if (mode() === 'home' && !auth.isLoggedIn()) {
       <p class="note" data-testid="home-note-anonymous">
         You are looking at the public feed. <a routerLink="/login">Log in</a> to see posts from the communities you join.
       </p>
-    } @else if (mode() === 'home' && feed.hasValue() && !personalised()) {
+    } @else if (isHome() && personalised() === false) {
       <p class="note" data-testid="home-note-fallback">
         You have not joined any community yet, so this is the public feed. Join some from
         <a routerLink="/communities">All communities</a> and they will show up here.
       </p>
-    } @else if (mode() === 'home' && feed.hasValue()) {
+    } @else if (isHome() && personalised() === true) {
       <p class="note" data-testid="home-note-personal">Posts from the communities you joined.</p>
     }
 
-    @if (errorText(); as message) {
-      <div class="alert" role="alert"><p>{{ message }}</p></div>
-      <button class="btn btn--quiet" type="button" (click)="feed.reload()">Try again</button>
-    } @else if (feed.hasValue()) {
-      @let f = feed.value();
-      @if (f.items.length === 0) {
-        <div class="empty" data-testid="empty-feed">
-          @if (pageNumber() === 0) {
-            <p><strong>Nothing has been posted this week.</strong></p>
-            <p class="muted">Posts older than 7 days are not listed here; they stay reachable by their direct link.</p>
-            <p><a class="btn btn--small" routerLink="/communities">Pick a community and post something</a></p>
-          } @else {
-            <p><strong>No posts on this page.</strong></p>
-            <p><a [routerLink]="path()">Back to the first page</a></p>
-          }
-        </div>
-      } @else {
-        <ol class="feed" aria-label="Posts, hottest first" data-testid="popular-feed">
-          @for (item of f.items; track item.id) {
-            <li class="post-card">
-              <div class="post-card__score"><span class="visually-hidden">Score: </span>{{ item.score }}</div>
-              <div class="post-card__main">
-                <h2 class="post-card__title"><a [routerLink]="['/posts', item.id]">{{ item.title }}</a></h2>
-                <p class="post-card__preview">{{ item.bodyPreview.length >= 200 ? item.bodyPreview.trimEnd() + '…' : item.bodyPreview }}</p>
-                <p class="post-card__meta">
-                  <a [routerLink]="['/c', item.communitySlug]">c/{{ item.communitySlug }}</a> · u/{{ item.authorName }} ·
-                  <app-time-ago [iso]="item.createdAt" /> ·
-                  <a [routerLink]="['/posts', item.id]">{{ item.commentCount }} {{ item.commentCount === 1 ? 'comment' : 'comments' }}</a>
-                </p>
-              </div>
-            </li>
-          }
-        </ol>
-      }
-      @if (pageNumber() > 0 || f.hasNext) {
-        <nav class="pager" aria-label="Feed pages">
-          @if (pageNumber() > 0) {
-            <a class="btn btn--quiet" [routerLink]="path()" [queryParams]="pageParams(pageNumber() - 1)">Previous</a>
-          } @else {
-            <span class="pager__spacer"></span>
-          }
-          <span class="muted">Page {{ pageNumber() + 1 }}</span>
-          @if (f.hasNext) {
-            <a class="btn btn--quiet" [routerLink]="path()" [queryParams]="pageParams(pageNumber() + 1)">Next</a>
-          } @else {
-            <span class="pager__spacer"></span>
-          }
-        </nav>
-      }
-    } @else {
-      <ol class="feed feed--loading" aria-hidden="true" data-testid="feed-loading">
-        @for (n of skeleton; track n) {
-          <li class="post-card post-card--skeleton"><div class="skeleton skeleton--score"></div><div class="skeleton-lines"><div class="skeleton skeleton--title"></div><div class="skeleton skeleton--text"></div></div></li>
-        }
-      </ol>
-      <p class="visually-hidden" role="status">Loading the feed…</p>
-    }
+    <app-sort-bar [sort]="currentSort()" [period]="currentPeriod()" (changed)="choose($event.sort, $event.period)" />
+
+    <app-feed-list [source]="source()" [resetKey]="resetKey()" [showCommunity]="true" [ariaLabel]="'Posts, ' + currentSort()">
+      <p><strong>Nothing has been posted in this window.</strong></p>
+      <p class="muted">Hot, Rising and the default time filters only look at recent posts; try New, or a longer time filter.</p>
+      <p><a class="btn btn--small" routerLink="/communities">Pick a community and post something</a></p>
+    </app-feed-list>
   `,
 })
 export class FeedPage {
   private readonly api = inject(FeedApi);
+  private readonly router = inject(Router);
   protected readonly auth = inject(AuthService);
 
   /** Route data: 'home' or 'popular'. */
   readonly mode = input<'home' | 'popular'>('home');
-  readonly page = input<string | undefined>(undefined);
+  /** From the URL: ?sort= and ?t= (anything unknown means the default). */
+  readonly sort = input<string | undefined>(undefined);
+  readonly t = input<string | undefined>(undefined);
 
-  protected readonly skeleton = [1, 2, 3, 4];
-  protected readonly pageNumber = computed(() => {
-    const n = Number.parseInt(this.page() ?? '0', 10);
-    return Number.isInteger(n) && n > 0 ? n : 0;
+  protected readonly currentSort = computed<FeedSortName>(() => parseSort(this.sort()));
+  protected readonly currentPeriod = computed<FeedPeriodName>(() => parsePeriod(this.t()));
+  protected readonly isHome = computed(() => this.mode() === 'home' && this.auth.isLoggedIn());
+
+  /** null until the first Home page arrived, then what the server said: personal feed, or the public fallback. */
+  protected readonly personalised = signal<boolean | null>(null);
+
+  protected readonly resetKey = computed(() => `${this.mode()}|${this.isHome()}|${this.currentSort()}|${this.currentPeriod()}`);
+
+  protected readonly source = computed(() => {
+    const sort = this.currentSort();
+    const period = this.currentPeriod();
+    const home = this.isHome();
+    return (page: number): Observable<FeedPageResult> => {
+      if (!home) {
+        return this.api.popular(page, FEED_PAGE_SIZE, sort, period);
+      }
+      return this.api.home(page, FEED_PAGE_SIZE, sort, period).pipe(
+        tap((r) => page === 0 && this.personalised.set(r.personalised)),
+        map((r): FeedPageResult => r),
+      );
+    };
   });
-  protected readonly path = computed(() => (this.mode() === 'popular' ? '/popular' : '/'));
 
-  protected readonly feed = rxResource({
-    params: () => ({ page: this.pageNumber(), home: this.mode() === 'home' && this.auth.isLoggedIn() }),
-    stream: ({ params }) => (params.home ? this.api.home(params.page, PAGE_SIZE) : this.api.popular(params.page, PAGE_SIZE)),
-  });
-
-  /** True unless the server said the signed-in person joined nothing and sent the public feed instead. */
-  protected readonly personalised = computed(() => {
-    const value = this.feed.hasValue() ? this.feed.value() : null;
-    return value !== null && 'personalised' in value ? value.personalised : false;
-  });
-
-  protected readonly errorText = computed(() => {
-    const e = this.feed.error();
-    return e === undefined ? null : describeError(e).summary;
-  });
-
-  protected pageParams(page: number): { page: number | null } {
-    return { page: page > 0 ? page : null };
+  protected choose(sort: FeedSortName, period: FeedPeriodName): void {
+    void this.router.navigate([], {
+      queryParams: { sort: sort === 'hot' ? null : sort, t: usesPeriod(sort) && period !== 'day' ? period : null },
+    });
   }
 }
