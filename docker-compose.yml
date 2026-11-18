@@ -128,6 +128,18 @@ services:
       # optional: enables POST /api/admin/reindex and /actuator/metrics (header X-Admin-Key)
       ADMIN_KEY: ${ADMIN_KEY:-}
       SEARCH_RELATIVE_CUT: ${SEARCH_RELATIVE_CUT:-0.6}
+      # AI Answer (search summary from public posts, written by a Groq-hosted model). OFF unless ANSWER_ENABLED=true.
+      # The values come from your shell or your own .env; GROQ_API_KEY deliberately has NO default and is never written here.
+      # With the flag off, or no key, the API starts normally and the search page simply has no summary card.
+      ANSWER_ENABLED: ${ANSWER_ENABLED:-false}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-}
+      GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai}
+      GROQ_TIMEOUT: ${GROQ_TIMEOUT:-8s}
+      # Behind the web (nginx) container every request arrives from the proxy, so the rate limit keys on X-Forwarded-For,
+      # but ONLY when the request comes from a trusted proxy (the compose network). Direct hits on :8080 cannot forge it.
+      ANSWER_TRUST_FORWARDED_FOR: "true"
+      ANSWER_TRUSTED_PROXIES: ${ANSWER_TRUSTED_PROXIES:-172.16.0.0/12,192.168.0.0/16,10.0.0.0/8}
       CORS_ALLOWED_ORIGIN: http://localhost:${WEB_PORT:-8081}
     ports:
       - "${API_PORT:-8080}:8080"

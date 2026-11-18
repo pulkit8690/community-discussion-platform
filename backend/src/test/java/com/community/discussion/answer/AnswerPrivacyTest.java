@@ -151,7 +151,7 @@ class AnswerPrivacyTest extends AbstractIndexingTest {
         Session outsider = registerAndLogin();
         String slug = closedCommunity(owner);
         addActiveMember(slug, member);
-        String q = pinnedQuery();
+        String q;
         String secret = "SECRET-" + token();
         long privatePost = indexedPostAt(owner, slug, "Closed " + secret, "private body " + secret, 0); // the best match
         String open = token();
@@ -160,6 +160,7 @@ class AnswerPrivacyTest extends AbstractIndexingTest {
         for (String bearer : new String[]{null, outsider.token(), member.token(), owner.token()}) {
             llm.reset();
             llm.replyWith(ALL_NUMBERS);
+            q = pinnedQuery(); // a fresh query each time: a repeated one would be a cache hit and never reach the model
             answer(q, bearer).andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("ANSWERED"))
                     .andExpect(jsonPath("$.sources[?(@.postId == " + privatePost + ")]").isEmpty())

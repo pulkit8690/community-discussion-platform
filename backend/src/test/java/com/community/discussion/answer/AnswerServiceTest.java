@@ -23,6 +23,7 @@ class AnswerServiceTest {
 
     private final SearchService search = mock(SearchService.class);
     private final JdbcClient jdbc = mock(JdbcClient.class);
+    private final AnswerCache cache = mock(AnswerCache.class);
     private final FakeAnswerLlm llm = new FakeAnswerLlm();
     @SuppressWarnings("unchecked")
     private final ObjectProvider<AnswerLlm> llmProvider = mock(ObjectProvider.class);
@@ -36,7 +37,7 @@ class AnswerServiceTest {
         AnswerProperties props = new AnswerProperties(enabled, 6, 1200, Duration.ofMinutes(10), Duration.ofSeconds(8), false,
                 List.of(), new AnswerProperties.RateLimit(10), new AnswerProperties.Breaker(10, 5, 50, Duration.ofSeconds(30)),
                 new AnswerProperties.Llm("", "https://example.invalid", "m"));
-        return new AnswerService(props, search, jdbc, llmProvider, new SimpleMeterRegistry());
+        return new AnswerService(props, search, jdbc, llmProvider, cache, new SimpleMeterRegistry());
     }
 
     @Test
@@ -45,7 +46,7 @@ class AnswerServiceTest {
         assertThat(r.status()).isEqualTo(AnswerStatus.DISABLED);
         assertThat(r.answer()).isNull();
         assertThat(r.sources()).isEmpty();
-        verifyNoInteractions(search, jdbc);
+        verifyNoInteractions(search, jdbc, cache);
         assertThat(llm.callCount()).isZero();
     }
 
@@ -78,5 +79,31 @@ class AnswerServiceTest {
         when(llmProvider.getIfAvailable()).thenReturn(null);
         assertThat(service(true).answer("q").status()).isEqualTo(AnswerStatus.UNAVAILABLE);
         verifyNoInteractions(search, jdbc);
+    }
+
+    @Test
+    void aCachedNoAnswerIsServedWithoutRetrievalOrTheModel() {
+        when(cache.get("q", FakeAnswerLlm.MODEL)).thenReturn(Optional.of(new AnswerCache.Entry(AnswerResponse.noAnswer("m"), List.of())));
+        AnswerResponse r = service(true).answer("q");
+        assertThat(r.status()).isEqualTo(AnswerStatus.NO_ANSWER);
+        assertThat(r.cached()).isTrue();
+        verifyNoInteractions(search, jdbc);
+        assertThat(llm.callCount()).isZero();
+    }
+
+    @Test
+    void unavailableIsNeverCached() {
+        when(search.publicSemanticHits("q")).thenReturn(Optional.empty());
+        service(true).answer("q");
+        org.mockito.Mockito.verify(cache, org.mockito.Mockito.never()).put(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void noAnswerFromEmptyRetrievalIsCached() {
+        when(search.publicSemanticHits("q")).thenReturn(Optional.of(List.<SearchResult>of()));
+        service(true).answer("q");
+        org.mockito.Mockito.verify(cache).put(org.mockito.ArgumentMatchers.eq("q"), org.mockito.ArgumentMatchers.eq(FakeAnswerLlm.MODEL),
+                org.mockito.ArgumentMatchers.any());
     }
 }

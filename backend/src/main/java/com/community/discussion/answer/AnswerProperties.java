@@ -30,6 +30,9 @@ public record AnswerProperties(
         if (maxPosts < 1 || maxPosts > 8) {
             throw new IllegalArgumentException("answer.max-posts must be 1 to 8, was " + maxPosts);
         }
+        if (trustForwardedFor && trustedProxies.stream().allMatch(String::isBlank)) {
+            throw new IllegalArgumentException("answer.trust-forwarded-for=true needs answer.trusted-proxies (the proxy addresses)");
+        }
     }
 
     public record RateLimit(@DefaultValue("10") int perMinute) {

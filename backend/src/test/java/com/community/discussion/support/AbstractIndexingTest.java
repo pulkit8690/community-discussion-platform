@@ -55,7 +55,9 @@ import static org.awaitility.Awaitility.await;
         "search.indexing.backoff.max=200ms",
         "search.qdrant.call-timeout=1s",
         "app.admin.key=test-admin-key",
-        "answer.enabled=true"
+        "answer.enabled=true",
+        // every test calls as the same loopback IP: the real limit (10/min) is tested on AnswerRateLimiter itself
+        "answer.rate-limit.per-minute=100000"
 })
 @Import(IndexingContainersConfig.class)
 public abstract class AbstractIndexingTest extends AbstractContentTest {
