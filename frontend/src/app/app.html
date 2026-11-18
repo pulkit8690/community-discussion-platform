@@ -11,6 +11,10 @@
             @if (auth.user(); as me) {u/{{ me.username }}} @else {Signed in}
           </summary>
           <div class="user-menu__panel">
+            @if (auth.user(); as me) {
+              <a [routerLink]="['/u', me.username]" (click)="closeMenu(menu)" data-testid="profile-link">Profile</a>
+            }
+            <a routerLink="/saved" (click)="closeMenu(menu)" data-testid="saved-link">Saved</a>
             <button type="button" (click)="closeMenu(menu); auth.logout()">Log out</button>
           </div>
         </details>

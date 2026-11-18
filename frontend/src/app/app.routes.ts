@@ -20,6 +20,16 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/communities/community-list-page').then((m) => m.CommunityListPage),
   },
   {
+    path: 'saved',
+    title: 'Saved',
+    loadComponent: () => import('./pages/saved/saved-page').then((m) => m.SavedPage),
+  },
+  {
+    path: 'u/:username',
+    title: 'Profile',
+    loadComponent: () => import('./pages/profile/profile-page').then((m) => m.ProfilePage),
+  },
+  {
     path: 'login',
     title: 'Log in',
     loadComponent: () => import('./pages/login/login-page').then((m) => m.LoginPage),
