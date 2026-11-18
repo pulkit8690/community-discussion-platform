@@ -38,6 +38,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/community/community-page').then((m) => m.CommunityPage),
   },
   {
+    path: 'c/:slug/admin',
+    title: 'Manage community',
+    loadComponent: () => import('./pages/admin/admin-page').then((m) => m.AdminPage),
+  },
+  {
     path: 'posts/:id',
     title: 'Post',
     loadComponent: () => import('./pages/thread/thread-page').then((m) => m.ThreadPage),

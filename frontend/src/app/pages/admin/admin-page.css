@@ -1,0 +1,12 @@
+.tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--line); margin-bottom: var(--space-4); }
+.tabs button { padding: 0.5rem var(--space-4); background: none; border: 0; border-bottom: 3px solid transparent; font: inherit; color: var(--muted); cursor: pointer; }
+.tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.danger { margin-top: var(--space-6); padding: var(--space-4); border: 1px solid var(--danger); border-radius: var(--radius); background: var(--danger-bg); }
+.danger h2 { font-size: 1.1rem; color: var(--danger); }
+:host ::ng-deep .table { width: 100%; border-collapse: collapse; }
+:host ::ng-deep .table th, :host ::ng-deep .table td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+:host ::ng-deep .rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+:host ::ng-deep .rows__item { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+:host ::ng-deep .rows__actions { display: inline-flex; gap: var(--space-2); flex-shrink: 0; }
+:host ::ng-deep .rows__line, :host ::ng-deep .rows__excerpt { margin: 0 0 var(--space-1); overflow-wrap: anywhere; }
+:host ::ng-deep .empty { margin-top: var(--space-4); padding: var(--space-4); border: 1px dashed var(--muted); border-radius: var(--radius); }
