@@ -82,7 +82,7 @@ cd frontend && npx ng test --no-watch && npx ng build
 
 | Suite | Result |
 |---|---|
-| `./mvnw verify` | 497 tests, 0 failures, 0 errors, 0 skipped (392 before the AI Answer feature, section 8) |
+| `./mvnw verify` | 498 tests, 0 failures, 0 errors, 0 skipped (392 before the AI Answer feature, section 8) |
 | `ng test` | 144 tests in 20 files, all passed (126 in 19 before section 8) |
 | `ng build` | clean, initial bundle 317 kB raw / 87 kB transfer |
 
@@ -135,10 +135,11 @@ What the feature does and how to run it is in the README ([AI Answer](../README.
 
 | Suite | Result |
 |---|---|
-| `./mvnw verify` | 497 tests, 0 failures. The AI Answer tests are in `backend/src/test/java/.../answer/` |
+| `./mvnw verify` | 498 tests, 0 failures. The AI Answer tests are in `backend/src/test/java/.../answer/` |
 | `ng test` | 144 tests in 20 files, 0 failures (`answer-card.spec.ts`, `search-page.spec.ts`) |
 | `ng build` | clean |
 | Playwright `FLOWS=answer` (model reply **stubbed** with `page.route`) | all checks `[ok]`; `FLOWS=answer,search` also passes, so the existing semantic / keyword badge and selectors are unchanged |
+| Full Playwright run, all 6 flows, against the compose stack with the **real** Groq key on and Qdrant paused for part of the `search` flow | `E2E PASSED`, 203 checks `[ok]`. The `search` pages called the real answer endpoint through nginx (trusted-proxy path) |
 
 What the tests pin down (the rule, then the test that proves it):
 
