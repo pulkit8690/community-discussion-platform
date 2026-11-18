@@ -20,6 +20,7 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 | P4-5 | frontend B: **scoped down by the owner** to /saved, /u/:username and a personal Home | done (scoped) | (see git log) | verify 392, ng test 102, e2e p4-5 passed (about 35 checks, 12 screenshots in docs/screenshots/p4-5) | **not built from the original P4-5 plan:** post card menu (save/hide/report/share/edit/delete/remove), sort dropdown with URL state, infinite scroll, comment sort / collapse / inline edit, `[removed]` styling, toasts |
 | P4-5b | UI gaps of P4-5: Save, sort dropdown, infinite scroll, card menu with toasts, comment sort/collapse/inline edit, [removed] styling | done | (see git log) | ng test 126, e2e p4-5b passed (see Measured numbers), 10 screenshots in docs/screenshots/p4-5b | no backend change; Hide is not offered in the UI |
 | P4-6 | final proof against the real containers | done (scoped) | (see git log) | verify 392, ng test 126, demo + 5 e2e flows passed on the containers; see docs/FINAL-PROOF.md | **not done from the original P4-6 plan:** dark theme, an accessibility pass, a v1.1 tag (the owner asked for the proof, README and FINAL-PROOF only); CI still blocked |
+| P5 | visual redesign to the Stitch "Threadly" design (frontend only, no API or behaviour change) | done | 050add0 to the final P5-8 commit (see git log) | ng test 126 (19 files), ng build clean (initial 327.96 kB raw, 89.72 kB transfer), 5 e2e flows passed on the containers (178 checks, 0 failed), 19 screenshots in docs/screenshots/p5-design | Stitch-only elements with no data behind them (audit logs, health index, auto-moderation, trending, online now, rules, tags, Message Mods, Settings tab) were left out; see the design notes below |
 
 ## Decisions I made on my own
 
@@ -87,3 +88,11 @@ v1.0 is tagged. Phase 4: P4-1 (communities with visibility, membership, roles; b
 ## Hours (inferred from commit timestamps; NOT comparable to working time)
 
 Filled in at the end.
+
+## P5 design notes (Threadly redesign)
+
+- **Tokens** live in `frontend/src/styles.css` (`:root`); the old names (`--paper`, `--ink`, `--accent`...) are aliases. Inter is bundled with `@fontsource-variable/inter` (no call to Google Fonts at run time).
+- **One dark sidebar** (not the design's icon rail plus drawer); below 900 px it is still the menu-button drawer. Header is one row at 400 px (Create post is an icon, the user chip an avatar).
+- **Voting stays on the post page:** the feed card's pillar shows the score only, because the feed has no vote endpoint use; the design's arrows would have been dead buttons.
+- **Left out on purpose (no data in the API):** audit logs, Healthy Discourse Index, community health, auto-moderation, trending topics, online now, Top 1% rank, rules, tags, pinned posts, flair, link/code preview cards, notifications bell, command-K hint and the header "Semantic" chip, Message Mods, bulk approve/reject, member search, karma column, Settings tab, tab counts other than Members (the only one already loaded). The semantic / keyword badge on the search page is unchanged.
+- **Demo data for screenshots:** `e2e/p5-shots.mjs` creates its own users and communities through the API and remembers them in the gitignored `e2e/.p5-state.json`. Its demo posts must not resemble the seeded corpus: a demo post about cache stampedes once out-ranked the seeded one in the search flow's paraphrase query, so the demo titles avoid that topic.

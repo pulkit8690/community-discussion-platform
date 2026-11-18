@@ -7,11 +7,15 @@ Redpanda, Qdrant, a local ONNX embedding model (no API key, no download at run t
 
 | Home (personal feed, sort, Save) | Semantic search | Community, private and locked |
 |---|---|---|
-| ![Infinite-scroll feed with Save](docs/screenshots/p4-5b/03-infinite-scroll-end.png) | ![A paraphrase finds a post that has none of the words](docs/screenshots/search-semantic.png) | ![A private community a non-member cannot read](docs/screenshots/p4-4/08-private-locked.png) |
+| ![Home feed](docs/screenshots/p5-design/01-home-feed.png) | ![A paraphrase finds a post that has none of the words](docs/screenshots/search-semantic.png) | ![A private community a non-member cannot read](docs/screenshots/p5-design/05-community-locked.png) |
 
 | Thread: sort, collapse, `[removed]` vs `[deleted]` | Admin area (join requests) | Profile and karma |
 |---|---|---|
-| ![Thread with removed and deleted comments](docs/screenshots/p4-5b/09-removed-and-deleted.png) | ![Join requests](docs/screenshots/p4-4/10-admin-join-requests.png) | ![Profile](docs/screenshots/p4-5/09-profile-owner.png) |
+| ![Thread with replies and a deleted comment](docs/screenshots/p5-design/07-post-thread.png) | ![Join requests](docs/screenshots/p5-design/09-admin-join-requests.png) | ![Profile](docs/screenshots/p5-design/13-profile.png) |
+
+The look is **Threadly**, rebuilt from a Google Stitch design (tokens: indigo/violet primary, Inter, 12px cards, dark sidebar; the reference
+screens are in [docs/design/](docs/design/), the app screenshots in [docs/screenshots/p5-design/](docs/screenshots/p5-design/), including the
+home feed at 400 px). It is a visual redesign only: no API or behaviour changed.
 
 More: [docs/FINAL-PROOF.md](docs/FINAL-PROOF.md) (every command run and its result), [docs/PROGRESS.md](docs/PROGRESS.md) (decisions, surprises, numbers),
 [docs/demo-script.md](docs/demo-script.md) (a 60-second walkthrough), [docs/INTERVIEW.md](docs/INTERVIEW.md) (15 questions with answers).
