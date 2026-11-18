@@ -15,7 +15,7 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 | 13 | search UI, seed, images, metrics, k6, CI, README, v1.0 | **done, tag v1.0** | 332a8ce | verify 311, ng test 74, e2e 2 flows | see decisions |
 | P4-1 | communities: visibility, membership, roles, one authorization predicate (backend) | done | 5868308 | verify 333 (22 new: VisibilityMatrixTest 5, MembershipTest 13, vector private-search 1, schema/security updates) | |
 | P4-2 | edit, save/hide, report, moderator removal (backend) | done | a33bb0f | verify 349 (16 new: EditTest 4, ModerationTest 5, ReportTest 3, LibraryTest 3, schema 1) | |
-| P4-3 | vote counts, sorting, karma, profile (backend) | todo | | | |
+| P4-3 | vote counts, sorting, karma, profile (backend) | done | (see git log) | verify 377 (20 new: FeedSortTest 9, CommentSortTest 5, VoteCountsTest 3, ProfileTest 3); mutation check on the downvotes update caught | `t=all` for top/controversial misses 200 ms at 100k posts (283-468 ms); no index added, logged in README |
 | P4-4 | frontend A: layout and communities | todo | | | |
 | P4-5 | frontend B: posts, comments, discovery | todo | | | |
 | P4-6 | polish and proof, v1.1 | todo | | | |

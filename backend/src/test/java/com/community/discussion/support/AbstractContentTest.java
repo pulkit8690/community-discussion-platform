@@ -34,6 +34,11 @@ public abstract class AbstractContentTest extends AbstractAuthTest {
         return mvc.perform(get("/api/posts/" + id));
     }
 
+    /** The thread with an explicit comment sort (the default is best, which ranks by votes, not by the raw score column). */
+    protected ResultActions getPost(long id, String commentSort) throws Exception {
+        return mvc.perform(get("/api/posts/" + id).param("commentSort", commentSort));
+    }
+
     protected static String postBody(String title, String body) {
         return "{\"title\":" + quote(title) + ",\"body\":" + quote(body) + "}";
     }

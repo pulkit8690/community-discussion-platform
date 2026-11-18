@@ -106,7 +106,7 @@ class PostEndpointTest extends AbstractContentTest {
         long highLateB = addComment(author, postId, "high score, later, same instant, higher id");
         jdbc.sql("UPDATE comments SET score = 5 WHERE id IN (:ids)").param("ids", List.of(highEarly, highLateA, highLateB)).update();
 
-        // replies sort by created_at then id, NOT by score
+        // replies sort by the same key as the top-level comments (here: score), ties created_at then id
         clock.set(Instant.parse("2026-03-01T10:06:00.000Z"));
         long replyLate = addReply(author, highEarly, "late reply, high score");
         clock.set(Instant.parse("2026-03-01T10:05:00.000Z"));
@@ -114,7 +114,7 @@ class PostEndpointTest extends AbstractContentTest {
         long replyEarlyB = addReply(author, highEarly, "early reply, same instant, higher id");
         jdbc.sql("UPDATE comments SET score = 99 WHERE id = :id").param("id", replyLate).update();
 
-        MvcResult result = getPost(postId)
+        MvcResult result = getPost(postId, "top")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.post.id").value(postId))
                 .andExpect(jsonPath("$.comments", hasSize(4)))
@@ -129,7 +129,7 @@ class PostEndpointTest extends AbstractContentTest {
 
         List<Object> replyIds = com.jayway.jsonpath.JsonPath.read(json, "$.comments[0].replies[*].id");
         assertThat(replyIds.stream().map(o -> ((Number) o).longValue()).toList())
-                .containsExactly(replyEarlyA, replyEarlyB, replyLate);
+                .containsExactly(replyLate, replyEarlyA, replyEarlyB);
         assertThat(com.jayway.jsonpath.JsonPath.<List<Object>>read(json, "$.comments[1].replies")).isEmpty();
     }
 
@@ -168,7 +168,7 @@ class PostEndpointTest extends AbstractContentTest {
         addReply(author, worst, "reply to a comment past the cap");
         addReply(author, best, "reply to the best comment");
 
-        MvcResult result = getPost(postId).andExpect(status().isOk()).andExpect(jsonPath("$.comments", hasSize(200)))
+        MvcResult result = getPost(postId, "top").andExpect(status().isOk()).andExpect(jsonPath("$.comments", hasSize(200)))
                 .andExpect(jsonPath("$.comments[0].body").value("c201"))
                 .andExpect(jsonPath("$.comments[199].body").value("c2"))
                 .andReturn();

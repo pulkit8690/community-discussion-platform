@@ -34,14 +34,14 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
     // ---- migrations -------------------------------------------------------------------------
 
     @Test
-    void tenMigrationsAreAppliedInOrder() {
+    void elevenMigrationsAreAppliedInOrder() {
         MigrationInfo[] applied = flyway.info().applied();
-        assertThat(applied).hasSize(10);
+        assertThat(applied).hasSize(11);
         assertThat(Arrays.stream(applied).map(m -> m.getVersion().getVersion()))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11");
         assertThat(Arrays.stream(applied).map(MigrationInfo::getDescription))
                 .containsExactly("users", "communities", "seed communities", "posts", "comments", "votes", "outbox",
-                        "usernames soft delete community owner", "community visibility members", "edit remove report save hide");
+                        "usernames soft delete community owner", "community visibility members", "edit remove report save hide", "vote counts");
         assertThat(Arrays.stream(applied).allMatch(m -> m.getState().isApplied())).isTrue();
         assertThat(flyway.info().pending()).isEmpty();
     }

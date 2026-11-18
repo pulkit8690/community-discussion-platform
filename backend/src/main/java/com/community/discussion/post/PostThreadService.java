@@ -1,6 +1,7 @@
 package com.community.discussion.post;
 
 import com.community.discussion.comment.CommentResponse;
+import com.community.discussion.comment.CommentSort;
 import com.community.discussion.comment.ThreadComment;
 import com.community.discussion.comment.ThreadQuery;
 import com.community.discussion.common.ResourceNotFoundException;
@@ -43,7 +44,7 @@ public class PostThreadService {
         this.myVotes = myVotes;
     }
 
-    public PostDetailResponse get(long postId, Long userId) {
+    public PostDetailResponse get(long postId, Long userId, CommentSort sort) {
         PostResponse post = jdbc.sql(POST_SQL).param("id", postId).param("viewer", PostVisibility.viewerParam(userId))
                 .query((rs, n) -> PostResponse.of(rs.getLong("id"), rs.getLong("community_id"), rs.getLong("author_id"),
                         rs.getString("author_name"), rs.getString("title"), rs.getString("body"), rs.getInt("score"),
@@ -53,7 +54,7 @@ public class PostThreadService {
                                 : rs.getObject("edited_at", LocalDateTime.class).toInstant(ZoneOffset.UTC)))
                 .optional()
                 .orElseThrow(() -> new ResourceNotFoundException("Post not found."));
-        List<ThreadComment> comments = thread.load(postId);
+        List<ThreadComment> comments = thread.load(postId, sort);
         if (userId == null) {
             return new PostDetailResponse(post, comments);
         }

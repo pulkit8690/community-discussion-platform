@@ -256,8 +256,10 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | POST | `/api/communities/{slug}/posts` | token | title 1 to 300 characters, body 1 to 10,000; the author is the token's user, never the request body; `404` for an unknown slug. Inserts the post and one `post.created` outbox row in one transaction |
 | GET | `/api/search?q=...` | public | `q` 2 to 200 characters (after trimming), else `400`. `{results, servedBy}`: up to 10 results (id, title, bodyPreview, score = the post vote score, communitySlug, authorName, createdAt, commentCount, similarity), `servedBy` is `vector` or `fulltext` (see "Search") |
 | POST | `/api/admin/reindex` | header `X-Admin-Key` | rebuilds the vector index from MySQL (see "Search"). `404` when the API has no `ADMIN_KEY`, `401` for a wrong or missing key (a user token is not enough), `409` when indexing is off, `503` with the counts so far if the model or Qdrant is down |
-| GET | `/api/communities/{slug}/feed?page=0&size=20` | public | hot ranking, last 7 days only (see below). `page` >= 0, `size` 1 to 50, else `400`. Items: id, title, bodyPreview (200 chars), score, authorId, communityId, createdAt, commentCount. Page 0 at size 20 is cached in Redis for 45 s (see "Feed cache"); every other page or size is not |
-| GET | `/api/posts/{id}` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. **At most 200 top-level comments are returned**, best first; replies only for those; no paging yet. With a valid bearer token every post, comment and reply also carries `myVote` (1, -1, or 0 for no vote); anonymous callers get no `myVote` field. **A bad or expired token on this public route is a `401`**, not an anonymous response: Spring authenticates any bearer token that is sent, so a client must not send a stale token |
+| GET | `/api/communities/{slug}/feed?page=0&size=20&sort=hot&t=day` | public | `sort` is `hot` (default; the ranking below, last 7 days only), `new` (created_at, **no window**), `top` (score within `t`), `rising` (last 24 h, score / (age_hours + 2)^2) or `controversial` (within `t`: 0 when either count is 0, else (up + down)^(min / max)); `t` is hour, day (default), week, month, year or all and only matters for top and controversial; anything else `400`. Ties are always `id DESC`; deleted and removed posts never appear; the same visibility check as everywhere. **Only hot, page 0, size 20 is cached**; every other sort or page runs its query. Hot rules: `page` >= 0, `size` 1 to 50, else `400`. Items: id, title, bodyPreview (200 chars), score, authorId, communityId, createdAt, commentCount. Page 0 at size 20 is cached in Redis for 45 s (see "Feed cache"); every other page or size is not |
+| GET | `/api/users/{username}` | public | `{username, createdAt, postKarma, commentKarma, totalKarma}`: karma is the sum of the scores of the user's live posts and comments in PUBLIC communities that still exist, computed on read (a deleted or removed item, a private community or a deleted one counts for nothing, so private activity never leaks); `404` if unknown |
+| GET | `/api/users/{username}/posts?page=0`, `/api/users/{username}/comments?page=0` | public | the user's posts or comments, newest first, 20 per page, **filtered for the viewer** (a member of a private community sees the user's posts there, nobody else does) |
+| GET | `/api/posts/{id}?commentSort=best` | public | the post, its top-level comments (score DESC, oldest first, id) and their replies (oldest first, id) in 2 queries. `commentSort` is `best` (default: the lower bound of the Wilson score interval at z = 1.96 from the up and down counts, 0 with no votes), `top` (score) or `new` (created_at DESC), applied to **both levels**, ties created_at ASC then id ASC; **at most 200 top-level comments are returned**, after sorting; replies only for those; no paging yet. With a valid bearer token every post, comment and reply also carries `myVote` (1, -1, or 0 for no vote); anonymous callers get no `myVote` field. **A bad or expired token on this public route is a `401`**, not an anonymous response: Spring authenticates any bearer token that is sent, so a client must not send a stale token |
 | POST | `/api/posts/{id}/comments` | token | body 1 to 10,000 characters; `404` if the post does not exist |
 | POST | `/api/comments/{id}/replies` | token | `404` if the comment does not exist; `400` if it is itself a reply (two levels only) |
 | PUT | `/api/posts/{id}/vote`, `/api/comments/{id}/vote` | token | body `{"value": 1 \| -1 \| 0}` is the desired state (0 removes the vote); anything else `400`, unknown target `404`. Returns `{score, myVote}`. Idempotent. Voting on your own post or comment is allowed |
@@ -291,6 +293,18 @@ visibility matrix test runs every one of those for six kinds of caller (anonymou
 
 **Who may manage:** owner and admins list and answer join requests and list members; the owner removes anyone except themselves, an admin removes only plain members;
 only the owner changes roles; the owner cannot leave or be removed (delete the community instead). Everything returns usernames, never emails.
+
+## Vote counts and sorting
+
+Every post and comment keeps `upvotes` and `downvotes` next to `score`. The vote transaction (target row locked first, READ_COMMITTED, see below) changes all three
+in the **same atomic `UPDATE`** (`score = score + :delta, upvotes = upvotes + :up, downvotes = downvotes + :down`), so `score = upvotes - downvotes = SUM(votes.value)` at every commit. The shared test
+invariant (`VoteInvariant`) asserts all of it after the concurrent storms, and a mutation that drops the downvotes update fails 2 of 3 `VoteCountsTest` tests and 7 of 40 `VoteEndpointTest`
+tests. Migration V11 backfills the counts from the votes table. Why store them (an ADR below): the score alone cannot tell 50 up and 50 down from 0 and 0, and "controversial" and "best"
+need exactly that.
+
+The sorts are computed in SQL from the bound `:now` of the application clock, never `NOW()`. The best-comment key is evaluated in DOUBLE arithmetic (a `1.0e0` factor), because MySQL
+divides integers into a DECIMAL with only a few digits of scale, which would make nearby values tie. Every formula is tested against a hand-computed or Java-reference expectation
+with a fixed clock (`FeedSortTest`, `CommentSortTest`).
 
 ## Editing, moderation, reports, saved and hidden
 
@@ -428,6 +442,24 @@ size, and every page pays it, because the rank is computed and cannot use an ind
 realistic case, is 9 ms inside the 200 ms p95 target, which is marginal, not comfortable. The first fixes, in order, are a
 cache of page 1 (built, see "Feed cache": it protects the worst case, but a miss still pays about 190 ms) and then a materialized hot
 value or a Redis sorted set per community.
+
+**Every sort (checkpoint P4-3)**, the same script and data, uncached (only hot page 0 size 20 is cached; hot is timed with size 19 so it is a miss). p50 / p95 in ms:
+
+| Sort | (a) spread over 90 days | (b) all inside 7 days | Plan |
+|---|---|---|---|
+| hot | 54.8 / 114 | 158 / 168 | window range scan (a), full scan (b), filesort |
+| new | 11.9 / 16.5 | 10.1 / 11.9 | index lookup in reverse, stops after 21 rows (no window) |
+| top, `t=week` | 35 / 51 | 106 / 180 | window scan, filesort on score |
+| rising (24 h) | 16 / 26 | 63 / 77 | window scan of the last day, filesort |
+| controversial, `t=week` | 38 / 41 | 142 / 151 | window scan, filesort |
+| **top, `t=all`** | 283 / 313 | 295 / 448 | **no window: scans the whole community, filesort** |
+| **controversial, `t=all`** | 345 / 438 | 331 / 468 | **same, and the key is an expression** |
+
+Honest reading: every windowed sort is inside the 200 ms target on realistic data and only shape (b) with `top`
+sits close to it; **`t=all` for top and controversial misses the target at 100,000 posts in one community** (283 to 468 ms), because
+without a window nothing bounds the scan. I did not add an index: `(community_id, score, id)` would serve `top&t=all` but not
+controversial, and on this dataset I judged a second large index on the hottest write path (every vote touches `score`) not worth it before
+a real community has 100,000 posts. It is the documented next step, together with capping `t=all` at a year.
 
 ## Search indexing (Redpanda, Qdrant, local embeddings)
 
@@ -570,6 +602,8 @@ the target-row lock or turning the delta into a blind `+1` makes them fail.
 - **Soft delete, in one transaction.** `deleted_at` and the blanked body are set in the same statement as a `post.deleted` outbox row and the cache eviction event. Deleted
   things keep the title, score and thread shape (explicit nulls for author and body), are 409 to vote or comment on, and a deleted community is 404 with its slug reserved.
   One visibility predicate (`PostVisibility`) decides what a reader may see.
+- **Up and down counts stored next to the score.** Computing them from the votes table on every feed request would be a join per row of a sort; one atomic UPDATE keeps three numbers in step for free, and the
+  invariant test plus a mutation check prove it. Cost: three columns to keep consistent (and a backfill in the migration).
 - **One authorization predicate.** Visibility is decided by `CommunityAccess` (Java) and `PostVisibility` (SQL) only, never by a check written inline in an endpoint; a new endpoint
   that returns post data must call one of them, and the matrix test is where it gets listed. Cost: every read pays one `EXISTS` on the membership primary key for private communities (nothing for public ones).
 - **Target row first, READ_COMMITTED.** The vote locking story above; measured, not assumed.

@@ -106,10 +106,14 @@ public class VoteService {
             case NONE -> { }
         }
 
-        // 4. atomic delta in SQL, never a score computed in Java
+        // 4. atomic deltas in SQL, never a score computed in Java. score, upvotes and downvotes change in the SAME statement, so
+        // score = upvotes - downvotes holds at every commit (the up and down counts are what controversial and best sorting need)
         if (transition.delta() != 0) {
-            jdbc.sql("UPDATE " + table + " SET score = score + :delta WHERE id = :id")
-                    .param("delta", transition.delta()).param("id", targetId).update();
+            int oldValue = existing == null ? 0 : existing;
+            int upDelta = (value == 1 ? 1 : 0) - (oldValue == 1 ? 1 : 0);
+            int downDelta = (value == -1 ? 1 : 0) - (oldValue == -1 ? 1 : 0);
+            jdbc.sql("UPDATE " + table + " SET score = score + :delta, upvotes = upvotes + :up, downvotes = downvotes + :down WHERE id = :id")
+                    .param("delta", transition.delta()).param("up", upDelta).param("down", downDelta).param("id", targetId).update();
         }
 
         int score = jdbc.sql("SELECT score FROM " + table + " WHERE id = :id")

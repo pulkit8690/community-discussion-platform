@@ -50,8 +50,9 @@ public class PostController {
      * expired token is still a 401 here, as on every route: Spring authenticates a bearer token whenever one is sent.
      */
     @GetMapping("/api/posts/{id}")
-    public PostDetailResponse get(@PathVariable long id, @AuthenticationPrincipal Jwt jwt) {
-        return threads.get(id, jwt == null ? null : CurrentUser.id(jwt));
+    public PostDetailResponse get(@PathVariable long id, @AuthenticationPrincipal Jwt jwt,
+                                  @org.springframework.web.bind.annotation.RequestParam(name = "commentSort", defaultValue = "best") String commentSort) {
+        return threads.get(id, jwt == null ? null : CurrentUser.id(jwt), com.community.discussion.comment.CommentSort.parse(commentSort));
     }
 
     /** Author only. 204 whether the post was just deleted or already was (idempotent); 403 for someone else's post; 404 if unknown. */

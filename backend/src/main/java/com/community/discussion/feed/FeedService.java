@@ -20,33 +20,6 @@ import java.util.List;
 @Service
 public class FeedService {
 
-    /**
-     * The hot ranking is computed at query time (plan section 3), never stored:
-     * {@code score / (age_hours + 2) ^ 1.5}, with the age taken in fractional hours (seconds / 3600.0) so two posts
-     * ten minutes apart rank differently. {@code :now} is a bound parameter from the app's UTC Clock, never NOW().
-     * GREATEST(..., 0) clamps a future-dated post to age 0: a negative age could push the POW() base to 2 - x and
-     * below, where a fractional power is NULL or an error.
-     *
-     * <p>The inner query is exactly the ranking, window and page. The outer query adds the comment count for the
-     * (at most size + 1) rows that survived the LIMIT only, through idx_comments_post_parent_created, and sorts those
-     * few rows again by the same rank because a derived table does not promise to keep its order.
-     * LEFT(body, 200) is in the inner query so a full TEXT body is never carried past it.
-     */
-    private static final String SQL = """
-            SELECT p.id, p.title, p.body_preview, p.score, p.author_id, u.username AS author_name, p.community_id,
-                   p.created_at,
-                   (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL AND c.removed_at IS NULL) AS comment_count
-            FROM (
-                SELECT id, title, LEFT(body, 200) AS body_preview, score, author_id, community_id, created_at,
-                       score / POW(GREATEST(TIMESTAMPDIFF(SECOND, created_at, :now), 0) / 3600.0 + 2, 1.5) AS hot
-                FROM posts
-                WHERE community_id = :cid AND created_at > :now - INTERVAL 7 DAY AND deleted_at IS NULL AND removed_at IS NULL
-                ORDER BY score / POW(GREATEST(TIMESTAMPDIFF(SECOND, created_at, :now), 0) / 3600.0 + 2, 1.5) DESC, id DESC
-                LIMIT :limit OFFSET :offset
-            ) p
-            JOIN users u ON u.id = p.author_id
-            ORDER BY p.hot DESC, p.id DESC""";
-
     private final JdbcClient jdbc;
     private final CommunityRepository communities;
     private final CommunityAccess access;
@@ -66,7 +39,7 @@ public class FeedService {
         this.cacheMisses = meters.counter("feed_cache_miss");
     }
 
-    public FeedResponse feed(String slug, int page, int size, Long viewerId) {
+    public FeedResponse feed(String slug, int page, int size, Long viewerId, FeedSort sort, FeedPeriod period) {
         Community community = communities.findBySlug(slug)
                 .filter(c -> !c.isDeleted()) // a deleted community is 404, checked before any cache read
                 .orElseThrow(() -> new ResourceNotFoundException("Community not found."));
@@ -76,8 +49,9 @@ public class FeedService {
 
         // Cache-aside, first page at the default size only. Counted per request that is eligible for the cache:
         // a hit, or a miss (including "Redis unavailable", which is read from MySQL like any miss).
-        if (!FeedCache.isCacheable(page, size)) {
-            return load(community, page, size);
+        // only the HOT first page at the default size is cached; every other sort, page or size runs its query
+        if (sort != FeedSort.HOT || !FeedCache.isCacheable(page, size)) {
+            return load(community, page, size, sort, period);
         }
         FeedCache.Lookup lookup = cache.get(community.getId());
         if (lookup.status() == FeedCache.Lookup.Status.HIT) {
@@ -85,21 +59,43 @@ public class FeedService {
             return lookup.value();
         }
         cacheMisses.increment();
-        FeedResponse fresh = load(community, page, size);
+        FeedResponse fresh = load(community, page, size, sort, period);
         if (lookup.status() == FeedCache.Lookup.Status.MISS) { // do not pay a second timeout when Redis just failed
             cache.put(community.getId(), fresh);
         }
         return fresh;
     }
 
-    private FeedResponse load(Community community, int page, int size) {
+    /**
+     * The inner query is exactly the ranking, window and page, ordered by the sort's key (see FeedSort); the outer query adds
+     * the comment count for the (at most size + 1) rows that survived the LIMIT only and sorts those few rows again by the same
+     * key, because a derived table does not promise to keep its order. LEFT(body, 200) is in the inner query so a full TEXT
+     * body is never carried past it. Deleted and removed posts are never candidates.
+     */
+    static String sql(FeedSort sort, boolean windowed) {
+        return "SELECT p.id, p.title, p.body_preview, p.score, p.author_id, u.username AS author_name, p.community_id, p.created_at,\n"
+                + "       (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL AND c.removed_at IS NULL) AS comment_count\n"
+                + "FROM (\n"
+                + "    SELECT id, title, LEFT(body, 200) AS body_preview, score, author_id, community_id, created_at, " + sort.key() + " AS sort_key\n"
+                + "    FROM posts\n"
+                + "    WHERE community_id = :cid AND deleted_at IS NULL AND removed_at IS NULL" + (windowed ? " AND created_at > :since" : "") + "\n"
+                + "    ORDER BY " + sort.key() + " DESC, id DESC\n"
+                + "    LIMIT :limit OFFSET :offset\n"
+                + ") p\n"
+                + "JOIN users u ON u.id = p.author_id\n"
+                + "ORDER BY p.sort_key DESC, p.id DESC";
+    }
+
+    private FeedResponse load(Community community, int page, int size, FeedSort sort, FeedPeriod period) {
         // the connection's session zone is forced to UTC (application.yml), so a UTC LocalDateTime is exact
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
 
         // one extra row tells us whether a next page exists, without a COUNT(*)
-        List<FeedItem> rows = jdbc.sql(SQL)
+        Instant since = sort.windowStart(clock.instant(), period);
+        List<FeedItem> rows = jdbc.sql(sql(sort, since != null))
                 .param("cid", community.getId())
                 .param("now", now)
+                .param("since", since == null ? now : LocalDateTime.ofInstant(since, ZoneOffset.UTC))
                 .param("limit", size + 1)
                 .param("offset", (long) page * size)
                 .query(FeedService::map)

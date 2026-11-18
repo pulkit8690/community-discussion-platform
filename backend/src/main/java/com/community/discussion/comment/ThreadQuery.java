@@ -24,27 +24,25 @@ public class ThreadQuery {
     public static final int MAX_TOP_LEVEL_COMMENTS = 200;
 
     /**
-     * The CTE picks the capped top-level ids in their final order (score DESC, created_at ASC, id ASC); the outer
-     * query returns those comments and every reply to them. Replies sort by created_at, id. The outer ORDER BY
-     * lists top-level rows first, in the CTE's order, then the replies; Java only groups them by parent.
+     * The CTE picks the capped top-level ids in their final order (the sort key, then created_at ASC, id ASC); the outer
+     * query returns those comments and every reply to them, replies sorted by the same key. The outer ORDER BY lists
+     * top-level rows first, in the CTE order, then the replies; Java only groups them by parent.
      */
-    private static final String SQL = """
-            WITH capped AS (
-                SELECT id FROM comments
-                WHERE post_id = :postId AND parent_id IS NULL
-                ORDER BY score DESC, created_at ASC, id ASC
-                LIMIT :cap
-            )
-            SELECT c.id, c.post_id, c.parent_id, c.author_id, u.username AS author_name, c.body, c.score, c.created_at,
-                   c.deleted_at, c.removed_at, c.edited_at
-            FROM comments c
-            LEFT JOIN users u ON u.id = c.author_id
-            WHERE c.post_id = :postId
-              AND (c.id IN (SELECT id FROM capped) OR c.parent_id IN (SELECT id FROM capped))
-            ORDER BY c.parent_id IS NOT NULL,
-                     IF(c.parent_id IS NULL, -c.score, 0),
-                     c.created_at ASC,
-                     c.id ASC""";
+    static String sql(CommentSort sort) {
+        return "WITH capped AS (\n"
+                + "    SELECT x.id FROM comments x\n"
+                + "    WHERE x.post_id = :postId AND x.parent_id IS NULL\n"
+                + "    ORDER BY " + sort.key("x") + " DESC, x.created_at ASC, x.id ASC\n"
+                + "    LIMIT :cap\n"
+                + ")\n"
+                + "SELECT c.id, c.post_id, c.parent_id, c.author_id, u.username AS author_name, c.body, c.score, c.created_at,\n"
+                + "       c.deleted_at, c.removed_at, c.edited_at\n"
+                + "FROM comments c\n"
+                + "LEFT JOIN users u ON u.id = c.author_id\n"
+                + "WHERE c.post_id = :postId\n"
+                + "  AND (c.id IN (SELECT id FROM capped) OR c.parent_id IN (SELECT id FROM capped))\n"
+                + "ORDER BY c.parent_id IS NOT NULL, " + sort.key("c") + " DESC, c.created_at ASC, c.id ASC";
+    }
 
     private final JdbcClient jdbc;
 
@@ -52,8 +50,8 @@ public class ThreadQuery {
         this.jdbc = jdbc;
     }
 
-    public List<ThreadComment> load(long postId) {
-        List<CommentResponse> rows = jdbc.sql(SQL)
+    public List<ThreadComment> load(long postId, CommentSort sort) {
+        List<CommentResponse> rows = jdbc.sql(sql(sort))
                 .param("postId", postId)
                 .param("cap", MAX_TOP_LEVEL_COMMENTS)
                 .query(ThreadQuery::map)
