@@ -46,7 +46,7 @@ class SecurityConfig {
                         // Exactly the public reads in the plan, and nothing wider: "*" is one path segment, so a
                         // future GET under these prefixes is private unless it is listed here on purpose.
                         .requestMatchers(HttpMethod.GET, "/api/communities", "/api/communities/*", "/api/communities/*/feed",
-                                "/api/posts/*", "/api/search", "/api/popular",
+                                "/api/posts/*", "/api/search", "/api/search/answer", "/api/popular",
                                 "/api/users/*", "/api/users/*/posts", "/api/users/*/comments").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**",
                                 "/v3/api-docs", "/v3/api-docs/**",

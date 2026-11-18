@@ -145,6 +145,13 @@ class AnswerPostProcessorTest {
     }
 
     @Test
+    void aMarkdownLinkWithNestedParenthesesIsRemovedWhole() {
+        assertThat(AnswerPostProcessor.sanitize("See [docs](javascript:alert(1)) now.")).isEqualTo("See docs now.");
+        assertThat(AnswerPostProcessor.sanitize("See [wiki](/wiki/Foo_(bar)) now.")).isEqualTo("See wiki now.");
+        assertThat(AnswerPostProcessor.sanitize("A [1] (see above) stays.")).isEqualTo("A [1] (see above) stays.");
+    }
+
+    @Test
     void aUrlGluedToAMarkerDoesNotEatTheMarker() {
         var p = run("Read https://evil.example/x[1] for details.", 1).orElseThrow();
         assertThat(p.answer()).doesNotContain("evil").contains("[1]");

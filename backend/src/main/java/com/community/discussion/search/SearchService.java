@@ -17,6 +17,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -80,6 +81,22 @@ public class SearchService {
         meters.counter("search_served", "path", servedBy).increment();
         log.info("search served by {} with {} result(s) in {} ms", servedBy, results.size(), (System.nanoTime() - started) / 1_000_000);
         return new SearchResponse(results, servedBy);
+    }
+
+    /**
+     * The semantic hits only, as an anonymous reader sees them (public communities, nothing deleted or removed): the same
+     * Qdrant query, hydration through the one visibility predicate and relative cut as {@link #search}, but never the
+     * keyword fallback. Used by AI Answer, whose output is shared between users, so it must not depend on who is asking.
+     *
+     * @return empty when the vector path is not configured at all (indexing switched off)
+     * @throws RuntimeException the embedder, its breaker or Qdrant failed (the caller decides what that means)
+     */
+    public Optional<List<SearchResult>> publicSemanticHits(String query) {
+        VectorSearcher vector = vectorSearcher.getIfAvailable();
+        if (vector == null) {
+            return Optional.empty();
+        }
+        return Optional.of(vectorResults(vector, query, null));
     }
 
     private List<SearchResult> vectorResults(VectorSearcher vector, String query, Long viewerId) {

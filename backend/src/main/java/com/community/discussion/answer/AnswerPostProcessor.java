@@ -40,7 +40,7 @@ final class AnswerPostProcessor {
     private static final Pattern HTML_BLOCK = Pattern.compile("(?is)<(script|style|iframe|object)\\b.*?(</\\1\\s*>|$)");
     private static final Pattern HTML_TAG = Pattern.compile("(?s)</?[a-zA-Z][^>]*>|<![^>]*>|<\\?[^>]*>");
     private static final Pattern HTML_UNTERMINATED = Pattern.compile("(?s)</?[a-zA-Z!][^>]*$");
-    private static final Pattern MARKDOWN_LINK = Pattern.compile("\\[([^\\]]*)]\\(\\s*[^)\\s]*\\s*\\)");
+    private static final Pattern MARKDOWN_LINK = Pattern.compile("\\[([^\\]]*)]\\(\\s*(?:[^()\\s]|\\([^()\\s]*\\))*\\s*\\)");
     private static final Pattern URL = Pattern.compile(
             "(?i)\\b(?:https?|ftp|file)://[^\\s\\[\\]]+|\\bwww\\.[^\\s\\[\\]]+|\\b(?:javascript|vbscript|data):[^\\s\\[\\]]+");
 

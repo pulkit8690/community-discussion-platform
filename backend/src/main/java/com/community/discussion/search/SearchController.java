@@ -14,8 +14,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/search")
 public class SearchController {
 
-    static final int MIN_QUERY = 2;
-    static final int MAX_QUERY = 200;
+    public static final int MIN_QUERY = 2;
+    public static final int MAX_QUERY = 200;
 
     private final SearchService service;
 

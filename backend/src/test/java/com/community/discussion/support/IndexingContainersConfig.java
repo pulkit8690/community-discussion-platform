@@ -42,4 +42,11 @@ public class IndexingContainersConfig {
     FakeEmbeddingModel fakeEmbeddingModel() {
         return new FakeEmbeddingModel();
     }
+
+    /** The AI Answer model stand-in: tests script its replies and read the prompts it received. No network, ever. */
+    @Bean
+    @Primary
+    FakeAnswerLlm fakeAnswerLlm() {
+        return new FakeAnswerLlm();
+    }
 }
