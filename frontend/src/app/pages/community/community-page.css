@@ -100,3 +100,39 @@
 .community-header {
   margin-bottom: var(--space-4);
 }
+
+.community-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18rem;
+  gap: var(--space-5);
+  align-items: start;
+}
+
+.community-layout__side {
+  position: sticky;
+  top: 4.5rem;
+}
+
+.locked {
+  margin-top: var(--space-4);
+  padding: var(--space-5);
+  border: 1px dashed var(--muted);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.locked__about {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .community-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* the card comes first on a narrow screen, above the feed */
+  .community-layout__side {
+    order: -1;
+    position: static;
+  }
+}

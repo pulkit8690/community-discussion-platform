@@ -6,7 +6,9 @@ import { finalize } from 'rxjs';
 import { CommunitiesApi } from '../../api/communities-api';
 import { FeedApi } from '../../api/feed-api';
 import { ThreadApi } from '../../api/thread-api';
+import { CommunityCard } from '../../components/community-card';
 import { ConfirmDialog } from '../../components/confirm-dialog';
+import { MembershipButton } from '../../components/membership-button';
 import { ItemMenu } from '../../components/item-menu';
 import { PostComposer } from '../../components/post-composer';
 import { TimeAgo } from '../../components/time-ago';
@@ -22,7 +24,7 @@ export const FEED_SIZE = 20;
  */
 @Component({
   selector: 'app-community-page',
-  imports: [RouterLink, PostComposer, TimeAgo, ItemMenu, ConfirmDialog],
+  imports: [RouterLink, PostComposer, TimeAgo, ItemMenu, ConfirmDialog, CommunityCard, MembershipButton],
   templateUrl: './community-page.html',
   styleUrl: './community-page.css',
 })
@@ -53,20 +55,27 @@ export class CommunityPage {
     stream: ({ params }) => this.api.feed(params.slug, params.page, FEED_SIZE),
   });
 
+  /**
+   * A private community answers its feed with 403 for anyone who is not an active member (the body carries the public info).
+   * That is the locked page: not an error to retry, but a state with a way forward (request to join, or wait).
+   */
+  protected readonly locked = computed(() => {
+    const error = this.feed.error();
+    return error instanceof HttpErrorResponse && error.status === 403;
+  });
+
   protected readonly errorView = computed(() => {
     const error = this.feed.error();
-    return error === undefined ? null : describeError(error);
+    return error === undefined || this.locked() ? null : describeError(error);
   });
 
-  /** Only the owner sees the delete button; a seeded community has no owner, so nobody does. */
-  protected readonly isOwner = computed(() => {
-    const me = this.auth.user();
+  protected readonly pending = computed(() => {
     const c = this.community.hasValue() ? this.community.value() : null;
-    return me !== null && c !== null && c.ownerId !== null && c.ownerId === me.id;
+    return c?.myMembership?.status === 'PENDING';
   });
 
-  /** What the open confirmation is for: a post (by id) or this whole community. */
-  protected readonly deleting = signal<{ kind: 'post'; id: number } | { kind: 'community' } | null>(null);
+  /** What the open confirmation is for: a post (by id). */
+  protected readonly deleting = signal<{ kind: 'post'; id: number } | null>(null);
   protected readonly deleteBusy = signal(false);
   protected readonly deleteError = signal<string | null>(null);
 
@@ -78,6 +87,12 @@ export class CommunityPage {
         void this.router.navigateByUrl('/not-found', { skipLocationChange: true });
       }
     });
+  }
+
+  /** After a join, a leave or a cancelled request: both the card and the feed depend on the membership. */
+  protected membershipChanged(): void {
+    this.community.reload();
+    this.feed.reload();
   }
 
   /** The query params for a link to another page; page 0 is the clean URL. */
@@ -100,11 +115,6 @@ export class CommunityPage {
     this.deleting.set({ kind: 'post', id });
   }
 
-  protected askDeleteCommunity(): void {
-    this.deleteError.set(null);
-    this.deleting.set({ kind: 'community' });
-  }
-
   protected cancelDelete(): void {
     this.deleting.set(null);
     this.deleteError.set(null);
@@ -117,15 +127,10 @@ export class CommunityPage {
     }
     this.deleteBusy.set(true);
     this.deleteError.set(null);
-    const request = target.kind === 'post' ? this.threadApi.deletePost(target.id) : this.communitiesApi.delete(this.slug());
-    request.pipe(finalize(() => this.deleteBusy.set(false))).subscribe({
+    this.threadApi.deletePost(target.id).pipe(finalize(() => this.deleteBusy.set(false))).subscribe({
       next: () => {
         this.deleting.set(null);
-        if (target.kind === 'post') {
-          this.feed.reload();
-        } else {
-          void this.router.navigateByUrl('/');
-        }
+        this.feed.reload();
       },
       error: (err: unknown) => this.deleteError.set(describeError(err).summary),
     });
