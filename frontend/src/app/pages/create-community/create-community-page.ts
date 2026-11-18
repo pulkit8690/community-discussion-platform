@@ -1,9 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 import { CommunitiesApi } from '../../api/communities-api';
+import { Visibility } from '../../api/api-types';
 import { AuthService } from '../../core/auth.service';
+import { MyCommunities } from '../../core/my-communities';
 import { ErrorView, describeError } from '../../core/problem';
 
 /** The server's rule for a slug: 3 to 21 of lowercase letters, digits, underscore. */
@@ -35,11 +38,13 @@ export function slugProblem(slug: string): string | null {
   selector: 'app-create-community-page',
   imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './create-community-page.html',
+  styleUrl: './create-community-page.css',
 })
 export class CreateCommunityPage {
   private readonly api = inject(CommunitiesApi);
   private readonly router = inject(Router);
   private readonly fb = inject(NonNullableFormBuilder);
+  private readonly mine = inject(MyCommunities);
   protected readonly auth = inject(AuthService);
 
   protected readonly maxName = MAX_NAME_LENGTH;
@@ -48,13 +53,19 @@ export class CreateCommunityPage {
     slug: ['', [Validators.required, (c: { value: string }) => (slugProblem(c.value) === null ? null : { slug: true })]],
     name: ['', [Validators.required, Validators.pattern(/\S/), Validators.maxLength(MAX_NAME_LENGTH)]],
     description: ['', [Validators.maxLength(MAX_DESCRIPTION_LENGTH)]],
+    visibility: ['PUBLIC' as Visibility],
   });
+  /** Set when the server answered 409 for the slug typed; cleared as soon as the slug changes. */
+  protected readonly takenSlug = signal<string | null>(null);
   protected readonly submitting = signal(false);
   protected readonly error = signal<ErrorView | null>(null);
 
   /** Live: shown as soon as the person has typed something, not only after they leave the field. */
   protected slugError(): string | null {
     const control = this.form.controls.slug;
+    if (control.value === this.takenSlug()) {
+      return `"${control.value}" is already taken (a deleted community keeps its slug). Choose another.`;
+    }
     return control.value.length === 0 && !control.touched ? null : slugProblem(control.value);
   }
 
@@ -65,13 +76,22 @@ export class CreateCommunityPage {
     }
     this.submitting.set(true);
     this.error.set(null);
-    const { slug, name, description } = this.form.getRawValue();
+    const { slug, name, description, visibility } = this.form.getRawValue();
     this.api
-      .create({ slug, name: name.trim(), description: description.trim() || undefined })
+      .create({ slug, name: name.trim(), description: description.trim() || undefined, visibility })
       .pipe(finalize(() => this.submitting.set(false)))
       .subscribe({
-        next: (created) => void this.router.navigate(['/c', created.slug]),
-        error: (err: unknown) => this.error.set(describeError(err)),
+        next: (created) => {
+          this.mine.refresh(); // the new community appears in the sidebar with an owner badge
+          void this.router.navigate(['/c', created.slug]);
+        },
+        error: (err: unknown) => {
+          if (err instanceof HttpErrorResponse && err.status === 409) {
+            this.takenSlug.set(slug); // inline, next to the field, instead of a banner
+          } else {
+            this.error.set(describeError(err));
+          }
+        },
       });
   }
 }

@@ -41,6 +41,19 @@
       }
     </div>
 
+    <fieldset class="field visibility">
+      <legend>Who can see it</legend>
+      <label class="visibility__option">
+        <input type="radio" formControlName="visibility" value="PUBLIC" />
+        <span><strong>Public</strong>: anyone can read it and join at once.</span>
+      </label>
+      <label class="visibility__option">
+        <input type="radio" formControlName="visibility" value="PRIVATE" />
+        <span><strong>Private</strong>: only members can read it; people ask to join and you approve them.</span>
+      </label>
+      <p class="field__hint">This cannot be changed later.</p>
+    </fieldset>
+
     <div class="field">
       <label for="community-name">Name</label>
       <input
