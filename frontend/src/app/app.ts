@@ -1,4 +1,4 @@
-import { Component, effect, inject, signal } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
@@ -21,6 +21,9 @@ export class App {
 
   /** The narrow-screen drawer. On a wide screen the sidebar is always visible and this is ignored. */
   protected readonly drawerOpen = signal(false);
+
+  /** The first letter of the username, shown in the round avatar of the user menu (decoration only). */
+  protected readonly initial = computed(() => (this.auth.user()?.username ?? '?').charAt(0).toUpperCase());
 
   private readonly url = toSignal(
     this.router.events.pipe(

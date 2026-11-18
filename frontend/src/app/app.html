@@ -1,13 +1,25 @@
 <header class="site-header">
   <div class="site-header__inner">
     <button class="menu-button btn btn--quiet" type="button" aria-label="Menu" aria-controls="sidebar" [attr.aria-expanded]="drawerOpen()" (click)="drawerOpen.set(!drawerOpen())">☰</button>
-    <a class="brand" routerLink="/" aria-label="Community, home">community</a>
+    <a class="brand" routerLink="/" aria-label="Threadly, home">
+      <svg class="brand__mark" width="28" height="28" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+        <rect width="28" height="28" rx="8" fill="url(#brandGrad)" />
+        <path d="M8 10.5h12M8 14h8.5M8 17.5h5" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none" />
+        <defs>
+          <linearGradient id="brandGrad" x1="0" y1="0" x2="28" y2="28" gradientUnits="userSpaceOnUse">
+            <stop stop-color="#4f46e5" />
+            <stop offset="1" stop-color="#8b5cf6" />
+          </linearGradient>
+        </defs>
+      </svg>
+      <span class="brand__name">Threadly</span>
+    </a>
     <app-search-box />
     <nav class="site-nav" aria-label="Account">
       <a class="btn btn--small" [routerLink]="createPostLink()" [fragment]="createPostFragment()" data-testid="create-post">Create post</a>
       @if (auth.isLoggedIn()) {
         <details class="user-menu" #menu>
-          <summary data-testid="signed-in-as">
+          <summary data-testid="signed-in-as" [attr.data-initial]="initial()">
             @if (auth.user(); as me) {u/{{ me.username }}} @else {Signed in}
           </summary>
           <div class="user-menu__panel">

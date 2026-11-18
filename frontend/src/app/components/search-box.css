@@ -1,21 +1,27 @@
 .search {
   flex: 1 1 14rem;
-  max-width: 24rem;
+  max-width: 28rem;
   margin: 0;
 }
 
 .search__input {
   width: 100%;
-  padding: 0.45rem 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--paper);
+  padding: 0.5rem 1rem 0.5rem 2.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--slate-50) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20' fill='none' stroke='%2364748b' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5'/%3E%3Cpath d='m13 13 4 4'/%3E%3C/svg%3E") no-repeat 0.9rem center;
   color: var(--ink);
   font: inherit;
-  font-size: 0.95rem;
+  font-size: var(--text-body);
 }
 
-.search__input:focus {
-  border-color: var(--muted);
-  background: var(--surface);
+.search__input::placeholder {
+  color: var(--muted);
+}
+
+.search__input:focus-visible {
+  border-color: var(--primary);
+  background-color: var(--surface);
+  outline: 2px solid var(--primary);
+  outline-offset: 0;
 }
