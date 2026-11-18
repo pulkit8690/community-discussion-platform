@@ -136,7 +136,9 @@ describe('ThreadPage deleted items', () => {
     expect(root.querySelector('button[aria-label^="Upvote post"]')).toBeNull();
     expect(Array.from(root.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Reply')).toBe(false);
     expect(root.querySelector('app-comment-form')).toBeNull();
-    expect(root.querySelector('app-item-menu')).toBeNull();
+    // no menu on the deleted post or the deleted comment: the only one is Report on the live reply
+    expect(root.querySelectorAll('app-item-menu')).toHaveLength(1);
+    expect(root.querySelector('button[aria-label="More actions for reply"]')).not.toBeNull();
   });
 
   it('shows u/username for a live post, comment and reply', async () => {
@@ -154,19 +156,39 @@ describe('ThreadPage delete flow', () => {
   const choose = async (fixture: ComponentFixture<ThreadPage>, trigger: HTMLButtonElement) => {
     trigger.click();
     await fixture.whenStable();
-    fixture.nativeElement.querySelector('[role="menuitem"]').click();
+    Array.from(fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLButtonElement>).find((b) => b.textContent?.trim() === 'Delete')!.click();
     await fixture.whenStable();
   };
   const dialog = (root: HTMLElement) => root.querySelector('[role="dialog"]');
   const button = (root: HTMLElement, name: string) => Array.from(root.querySelectorAll('button')).find((b) => b.textContent?.trim() === name)!;
 
-  it('offers the menu only on your own items', async () => {
+  const itemsOf = async (fixture: ComponentFixture<ThreadPage>, trigger: HTMLButtonElement) => {
+    trigger.click();
+    await fixture.whenStable();
+    const labels = Array.from(fixture.nativeElement.querySelectorAll('[role="menuitem"]') as NodeListOf<HTMLElement>).map((b) => b.textContent?.trim());
+    trigger.click(); // close again
+    await fixture.whenStable();
+    return labels;
+  };
+
+  it('offers Edit and Delete on your own items and only Report on everybody else', async () => {
     const { fixture, root } = openThread(THREAD, 4); // bob wrote the top-level comment
     await fixture.whenStable();
-    expect(root.querySelectorAll('app-item-menu')).toHaveLength(1);
-    expect(menuOf(root, 'comment')).not.toBeNull();
-    expect(menuOf(root, 'post')).toBeNull();
-    expect(menuOf(root, 'reply')).toBeNull();
+    expect(await itemsOf(fixture, menuOf(root, 'comment')!)).toEqual(['Edit', 'Delete']);
+    expect(await itemsOf(fixture, menuOf(root, 'post')!)).toEqual(['Report']);
+    expect(await itemsOf(fixture, menuOf(root, 'reply')!)).toEqual(['Report']);
+  });
+
+  it('a visitor gets no menu at all', async () => {
+    localStorage.clear();
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
+    const http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(ThreadPage);
+    fixture.componentRef.setInput('id', '7');
+    fixture.detectChanges();
+    http.expectOne('/api/posts/7').flush(structuredClone(THREAD));
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelectorAll('app-item-menu')).toHaveLength(0);
   });
 
   it('asks first: cancel sends nothing; confirm deletes the comment and re-fetches the thread', async () => {

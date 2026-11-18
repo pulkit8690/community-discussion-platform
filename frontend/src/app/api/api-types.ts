@@ -251,6 +251,10 @@ export interface PostResponse {
   deleted: boolean;
   /** 1, -1 or 0 for a caller with a valid token on the thread endpoint; omitted otherwise. */
   myVote?: number;
+  /** True when a moderator removed the post: the title stays, the body and author are null, `deleted` stays false. */
+  removed?: boolean;
+  /** When the author last edited the body, or null/absent. */
+  editedAt?: string | null;
 }
 
 export interface CreateCommentRequest {
@@ -271,6 +275,8 @@ export interface CommentResponse {
   createdAt: string;
   deleted: boolean;
   myVote?: number;
+  removed?: boolean;
+  editedAt?: string | null;
 }
 
 /** A top-level comment with its replies (two levels only). */
@@ -284,6 +290,8 @@ export interface ThreadComment {
   createdAt: string;
   deleted: boolean;
   myVote?: number;
+  removed?: boolean;
+  editedAt?: string | null;
   replies: CommentResponse[];
 }
 

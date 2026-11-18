@@ -81,3 +81,15 @@
   margin-left: var(--space-2);
   vertical-align: baseline;
 }
+
+.removed { color: var(--muted); font-style: italic; border-left: 3px solid var(--line); padding-left: var(--space-2); }
+.removed-note { font-size: 0.85rem; margin: var(--space-1) 0 0; }
+.edited { color: var(--muted); font-style: italic; }
+.link-button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.comments__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
+.comments__sort { display: inline-flex; align-items: center; gap: var(--space-2); font-size: 0.9rem; }
+.comments__sort select { padding: 0.3rem var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; }
+.collapse { background: none; border: 0; padding: 0 var(--space-1) 0 0; font: inherit; font-weight: 700; color: var(--muted); cursor: pointer; }
+.collapse:hover { color: var(--ink); }
+.hidden-note { margin: 0 0 var(--space-2); font-size: 0.85rem; }
+.edit-form textarea { width: 100%; padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius); font: inherit; }

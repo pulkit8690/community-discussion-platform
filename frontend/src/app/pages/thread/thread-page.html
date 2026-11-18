@@ -3,10 +3,11 @@
   <button class="btn btn--quiet" type="button" (click)="thread.reload()">Try again</button>
 } @else if (thread.hasValue()) {
   @let t = thread.value();
+  @let closed = t.post.deleted || t.post.removed === true;
   <p class="crumbs"><a routerLink="/communities">Communities</a></p>
   <article class="post">
     <div class="post__vote">
-      @if (!t.post.deleted) {
+      @if (!closed) {
         <app-vote-buttons
           [score]="t.post.score"
           [myVote]="t.post.myVote"
@@ -21,16 +22,44 @@
       <p class="meta">
         @if (t.post.deleted) {
           <span class="deleted" data-testid="post-author">[deleted]</span>
+        } @else if (t.post.removed) {
+          <span class="removed" data-testid="post-author">[removed]</span>
         } @else {
           <span data-testid="post-author">u/{{ t.post.authorName }}</span>
         }
         · <app-time-ago [iso]="t.post.createdAt" />
-        @if (isMine(t.post.authorId)) {
-          <app-item-menu label="post" (deleteRequested)="askDelete('post', t.post.id)" />
+        @if (t.post.editedAt) {
+          · <span class="edited" data-testid="edited-label" [title]="'Edited ' + t.post.editedAt">edited</span>
+        }
+        @if (auth.isLoggedIn() && !closed) {
+          ·
+          <button class="link-button" type="button" data-testid="save-post" [attr.aria-pressed]="states.isSaved(t.post.id)"
+                  (click)="states.toggleSave(t.post.id)">{{ states.isSaved(t.post.id) ? 'Saved ✓' : 'Save' }}</button>
+        }
+        @let pm = menuFlags(t.post.authorId, t.post.deleted, t.post.removed);
+        @if (pm.any) {
+          <app-item-menu label="post" [canEdit]="pm.edit" [canDelete]="pm.del" [canReport]="pm.report" [canRemove]="pm.remove"
+            (editRequested)="startEdit('post', t.post.id, t.post.body)" (deleteRequested)="askDelete('post', t.post.id)"
+            (reportRequested)="reporting.set({ kind: 'POST', id: t.post.id })" (removeRequested)="askRemove('post', t.post.id)" />
         }
       </p>
       @if (t.post.deleted) {
         <div class="body deleted" data-testid="post-body">[deleted]</div>
+      } @else if (t.post.removed) {
+        <div class="body removed" data-testid="post-body">[removed]</div>
+        <p class="muted removed-note">A moderator removed this post. The title stays so the discussion below still makes sense.</p>
+      } @else if (isEditing('post', t.post.id)) {
+        <div class="edit-form">
+          <label class="visually-hidden" for="edit-post">Edit post text</label>
+          <textarea id="edit-post" rows="6" maxlength="10000" [value]="editText()" (input)="editText.set($any($event.target).value)"></textarea>
+          @if (editError(); as message) {
+            <p class="field__error" role="alert">{{ message }}</p>
+          }
+          <div class="form-actions form-actions--tight">
+            <button class="btn btn--small" type="button" [disabled]="editBusy()" (click)="saveEdit()">{{ editBusy() ? 'Saving…' : 'Save' }}</button>
+            <button class="btn btn--quiet btn--small" type="button" [disabled]="editBusy()" (click)="cancelEdit()">Cancel</button>
+          </div>
+        </div>
       } @else {
         <div class="body" data-testid="post-body">{{ t.post.body }}</div>
       }
@@ -42,96 +71,128 @@
   }
 
   <section class="comments" aria-labelledby="comments-heading">
-    <h2 id="comments-heading">{{ commentCount() }} {{ commentCount() === 1 ? 'comment' : 'comments' }}</h2>
+    <div class="comments__head">
+      <h2 id="comments-heading">{{ commentCount() }} {{ commentCount() === 1 ? 'comment' : 'comments' }}</h2>
+      @if (t.comments.length > 0) {
+        <label class="comments__sort">
+          <span class="muted">Sort comments</span>
+          <select data-testid="comment-sort" (change)="chooseSort($any($event.target).value)">
+            @for (c of sortChoices; track c.value) {
+              <option [value]="c.value" [selected]="c.value === currentSort()">{{ c.label }}</option>
+            }
+          </select>
+        </label>
+      }
+    </div>
 
     @if (t.comments.length === 0) {
       <p class="muted">No comments yet.</p>
     }
 
+    <ng-template #bodyTpl let-c let-reply="reply">
+      @if (c.deleted) {
+        <div class="body deleted" data-testid="comment-body">[deleted]</div>
+      } @else if (c.removed) {
+        <div class="body removed" data-testid="comment-body">[removed]</div>
+      } @else {
+        @if (isEditing('comment', c.id)) {
+          <div class="edit-form">
+            <label class="visually-hidden" [for]="'edit-' + c.id">Edit comment text</label>
+            <textarea [id]="'edit-' + c.id" rows="4" maxlength="10000" [value]="editText()" (input)="editText.set($any($event.target).value)"></textarea>
+            @if (editError(); as message) {
+              <p class="field__error" role="alert">{{ message }}</p>
+            }
+            <div class="form-actions form-actions--tight">
+              <button class="btn btn--small" type="button" [disabled]="editBusy()" (click)="saveEdit()">{{ editBusy() ? 'Saving…' : 'Save' }}</button>
+              <button class="btn btn--quiet btn--small" type="button" [disabled]="editBusy()" (click)="cancelEdit()">Cancel</button>
+            </div>
+          </div>
+        } @else {
+          <div class="body" data-testid="comment-body">{{ c.body }}</div>
+        }
+        <div class="actions">
+          @if (!closed) {
+            <app-vote-buttons
+              [horizontal]="true"
+              [score]="c.score"
+              [myVote]="c.myVote"
+              [pending]="isPending({ kind: 'comment', id: c.id })"
+              [label]="(reply ? 'reply by u/' : 'comment by u/') + c.authorName"
+              (voted)="vote({ kind: 'comment', id: c.id }, $event)"
+            />
+            @if (!reply) {
+              <button class="btn btn--quiet btn--small" type="button" (click)="startReply(c.id)">Reply</button>
+            }
+          }
+          @if (auth.isLoggedIn()) {
+            <button class="btn btn--quiet btn--small" type="button" data-testid="save-comment" [attr.aria-pressed]="savedComments().has(c.id)"
+                    (click)="toggleSaveComment(c.id)">{{ savedComments().has(c.id) ? 'Saved ✓' : 'Save' }}</button>
+          }
+        </div>
+      }
+    </ng-template>
+
+    <ng-template #metaTpl let-c let-reply="reply">
+      <p class="meta">
+        @if (!reply) {
+          <button class="collapse" type="button" data-testid="collapse" [attr.aria-expanded]="!collapsed().has(c.id)"
+                  [attr.aria-label]="(collapsed().has(c.id) ? 'Expand' : 'Collapse') + ' thread'" (click)="toggleCollapse(c.id)">{{ collapsed().has(c.id) ? '[+]' : '[–]' }}</button>
+        }
+        @if (c.deleted) {
+          <span class="deleted" data-testid="comment-author">[deleted]</span>
+        } @else if (c.removed) {
+          <span class="removed" data-testid="comment-author">[removed]</span>
+        } @else {
+          <span data-testid="comment-author">u/{{ c.authorName }}</span>
+        }
+        · <app-time-ago [iso]="c.createdAt" />
+        @if (c.editedAt) {
+          · <span class="edited" data-testid="edited-label" [title]="'Edited ' + c.editedAt">edited</span>
+        }
+        @let cm = menuFlags(c.authorId, c.deleted, c.removed);
+        @if (cm.any) {
+          <app-item-menu [label]="reply ? 'reply' : 'comment'" [canEdit]="cm.edit" [canDelete]="cm.del" [canReport]="cm.report" [canRemove]="cm.remove"
+            (editRequested)="startEdit('comment', c.id, c.body)" (deleteRequested)="askDelete('comment', c.id)"
+            (reportRequested)="reporting.set({ kind: 'COMMENT', id: c.id })" (removeRequested)="askRemove('comment', c.id)" />
+        }
+      </p>
+    </ng-template>
+
     <ul class="comment-list">
       @for (c of t.comments; track c.id) {
-        <li class="comment" [attr.id]="'comment-' + c.id">
-          <p class="meta">
-            @if (c.deleted) {
-              <span class="deleted" data-testid="comment-author">[deleted]</span>
-            } @else {
-              <span data-testid="comment-author">u/{{ c.authorName }}</span>
-            }
-            · <app-time-ago [iso]="c.createdAt" />
-            @if (isMine(c.authorId)) {
-              <app-item-menu label="comment" (deleteRequested)="askDelete('comment', c.id)" />
-            }
-          </p>
-          @if (c.deleted) {
-            <div class="body deleted" data-testid="comment-body">[deleted]</div>
+        <li class="comment" [class.comment--collapsed]="collapsed().has(c.id)" [attr.id]="'comment-' + c.id">
+          <ng-container *ngTemplateOutlet="metaTpl; context: { $implicit: c, reply: false }" />
+          @if (collapsed().has(c.id)) {
+            <p class="muted hidden-note" data-testid="hidden-note">
+              Comment hidden@if (c.replies.length > 0) { · {{ c.replies.length }} {{ c.replies.length === 1 ? 'reply' : 'replies' }} hidden }
+            </p>
           } @else {
-            <div class="body" data-testid="comment-body">{{ c.body }}</div>
-            <div class="actions">
-              @if (!t.post.deleted) {
-                <app-vote-buttons
-                  [horizontal]="true"
-                  [score]="c.score"
-                  [myVote]="c.myVote"
-                  [pending]="isPending({ kind: 'comment', id: c.id })"
-                  [label]="'comment by u/' + c.authorName"
-                  (voted)="vote({ kind: 'comment', id: c.id }, $event)"
-                />
-              }
-              @if (!t.post.deleted) {
-                <button class="btn btn--quiet btn--small" type="button" (click)="startReply(c.id)">Reply</button>
-              }
-            </div>
-          }
+            <ng-container *ngTemplateOutlet="bodyTpl; context: { $implicit: c, reply: false }" />
 
-          @if (replyingTo() === c.id) {
-            <div class="reply-form">
-              <app-comment-form mode="reply" [targetId]="c.id" [cancellable]="true" (posted)="onPosted()" (cancelled)="replyingTo.set(null)" />
-            </div>
-          }
+            @if (replyingTo() === c.id) {
+              <div class="reply-form">
+                <app-comment-form mode="reply" [targetId]="c.id" [cancellable]="true" (posted)="onPosted()" (cancelled)="replyingTo.set(null)" />
+              </div>
+            }
 
-          @if (c.replies.length > 0) {
-            <ul class="reply-list">
-              @for (r of c.replies; track r.id) {
-                <li class="comment comment--reply" [attr.id]="'comment-' + r.id">
-                  <p class="meta">
-                    @if (r.deleted) {
-                      <span class="deleted" data-testid="comment-author">[deleted]</span>
-                    } @else {
-                      <span data-testid="comment-author">u/{{ r.authorName }}</span>
-                    }
-                    · <app-time-ago [iso]="r.createdAt" />
-                    @if (isMine(r.authorId)) {
-                      <app-item-menu label="reply" (deleteRequested)="askDelete('comment', r.id)" />
-                    }
-                  </p>
-                  @if (r.deleted) {
-                    <div class="body deleted" data-testid="comment-body">[deleted]</div>
-                  } @else {
-                    <div class="body" data-testid="comment-body">{{ r.body }}</div>
-                    <div class="actions">
-                      @if (!t.post.deleted) {
-                        <app-vote-buttons
-                          [horizontal]="true"
-                          [score]="r.score"
-                          [myVote]="r.myVote"
-                          [pending]="isPending({ kind: 'comment', id: r.id })"
-                          [label]="'reply by u/' + r.authorName"
-                          (voted)="vote({ kind: 'comment', id: r.id }, $event)"
-                        />
-                      }
-                    </div>
-                  }
-                </li>
-              }
-            </ul>
+            @if (c.replies.length > 0) {
+              <ul class="reply-list">
+                @for (r of c.replies; track r.id) {
+                  <li class="comment comment--reply" [attr.id]="'comment-' + r.id">
+                    <ng-container *ngTemplateOutlet="metaTpl; context: { $implicit: r, reply: true }" />
+                    <ng-container *ngTemplateOutlet="bodyTpl; context: { $implicit: r, reply: true }" />
+                  </li>
+                }
+              </ul>
+            }
           }
         </li>
       }
     </ul>
 
     <div class="comment-form-wrap">
-      @if (t.post.deleted) {
-        <p class="muted">This post was deleted, so it is closed for new comments.</p>
+      @if (closed) {
+        <p class="muted">This post is {{ t.post.deleted ? 'deleted' : 'removed' }}, so it is closed for new comments.</p>
       } @else if (auth.isLoggedIn()) {
         <app-comment-form mode="comment" [targetId]="t.post.id" (posted)="onPosted()" />
       } @else {
@@ -156,4 +217,21 @@
     (confirmed)="confirmDelete()"
     (cancelled)="cancelDelete()"
   />
+}
+
+@if (removing(); as target) {
+  <app-confirm-dialog
+    [heading]="target.kind === 'post' ? 'Remove this post as a moderator?' : 'Remove this comment as a moderator?'"
+    message="It will show as [removed] for everyone. The author is not told why, and replies stay readable."
+    [confirmLabel]="target.kind === 'post' ? 'Remove post' : 'Remove comment'"
+    busyLabel="Removing…"
+    [busy]="removeBusy()"
+    [error]="removeError()"
+    (confirmed)="confirmRemove()"
+    (cancelled)="removing.set(null)"
+  />
+}
+
+@if (reporting(); as target) {
+  <app-report-dialog [kind]="target.kind" [targetId]="target.id" (closed)="reporting.set(null)" />
 }
