@@ -12,27 +12,28 @@
   font: inherit;
   font-weight: 700;
   letter-spacing: 0.05em;
-  line-height: 1.4;
+  line-height: 1.6;
   cursor: pointer;
+  transition: background-color 150ms ease-in-out, color 150ms ease-in-out;
 }
 
 .menu__trigger:hover,
 .menu__trigger[aria-expanded='true'] {
-  border-color: var(--line);
-  background: var(--paper);
-  color: var(--ink);
+  background: var(--primary-wash);
+  color: var(--primary);
 }
 
 .menu__list {
   position: absolute;
   right: 0;
   z-index: 10;
-  min-width: 7rem;
+  min-width: 9rem;
   margin-top: var(--space-1);
+  padding: var(--space-1);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 4px 14px rgb(31 28 23 / 0.15);
+  box-shadow: var(--shadow-3);
 }
 
 .menu__item {
@@ -40,21 +41,25 @@
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 0;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--ink);
   font: inherit;
+  font-size: var(--text-body);
   text-align: left;
   cursor: pointer;
 }
 
 .menu__item:hover {
-  background: var(--paper);
+  background: var(--primary-wash);
+  color: var(--primary-strong);
 }
 
 .menu__item--danger {
-  color: var(--danger);
+  color: var(--badge-removed-ink);
 }
 
 .menu__item--danger:hover {
-  background: var(--danger-bg);
+  background: var(--badge-removed-bg);
+  color: var(--badge-removed-ink);
 }

@@ -53,8 +53,8 @@ async function setup() {
   const votes = [[0, [owner, marcus, elena]], [1, [owner, dan, marcus]], [2, [owner, dan]], [3, [dan]]];
   for (const [i, who] of votes) for (const u of who) await call('PUT', u.token, `/api/posts/${ids[i]}/vote`, { value: 1 });
   const c1 = (await call('POST', elena.token, `/api/posts/${ids[0]}/comments`, { body: 'The real cognitive hurdle is not async headers, it is managing serialization payload sizes across deeply nested client trees. If your server actions return raw ORM entities, the flight parser will choke on massive inline script buffers.' })).json.id;
-  await call('POST', marcus.token, `/api/posts/${ids[0]}/comments`, { parentId: c1, body: 'We tested this exact pattern in production and saw a 40% drop in TTI on slower mobile links. Stripping JSON DTOs before handing off is non-negotiable.' });
-  await call('POST', owner.token, `/api/posts/${ids[0]}/comments`, { parentId: c1, body: 'I benchmarked the cache-life directive against stale-while-revalidate headers in Redis; sharing telemetry soon.' });
+  await call('POST', marcus.token, `/api/comments/${c1}/replies`, { body: 'We tested this exact pattern in production and saw a 40% drop in TTI on slower mobile links. Stripping JSON DTOs before handing off is non-negotiable.' });
+  await call('POST', owner.token, `/api/comments/${c1}/replies`, { body: 'I benchmarked the cache-life directive against stale-while-revalidate headers in Redis; sharing telemetry soon.' });
   const c2 = (await call('POST', marcus.token, `/api/posts/${ids[0]}/comments`, { body: 'This comment will be deleted by its author.' })).json.id;
   const c3 = (await call('POST', elena.token, `/api/posts/${ids[0]}/comments`, { body: 'If you are evaluating the Remix Vite plugin ecosystem alongside this, note that server modules use an explicit .server.ts suffix.' })).json.id;
   await call('PUT', dan.token, `/api/comments/${c1}/vote`, { value: 1 });
@@ -121,6 +121,18 @@ if (wanted('community')) {
     await p.waitForSelector('[data-testid=pending-note]');
     await settle(p);
     await shot(p, '06-community-pending');
+  });
+}
+if (wanted('thread')) {
+  await as(S.owner, { width: 1280, height: 900 }, async (p) => {
+    await p.goto(`${BASE}/posts/${S.ids[0]}`);
+    await p.waitForSelector('.comment');
+    await settle(p);
+    await shot(p, '07-post-thread', true);
+    await p.goto(`${BASE}/posts/${S.ids[5]}`);
+    await p.waitForSelector('[data-testid=post-body]');
+    await settle(p);
+    await shot(p, '08-thread-removed-post');
   });
 }
 await browser.close();

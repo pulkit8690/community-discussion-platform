@@ -1,14 +1,22 @@
+/* vertical: the pillar beside a post; horizontal: the small chip under a comment */
 .vote {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
   min-width: 2.5rem;
+  padding: var(--space-1) 0;
+  border-radius: var(--radius);
+  background: var(--slate-50);
 }
 
 .vote--horizontal {
   flex-direction: row;
-  gap: var(--space-2);
+  gap: 2px;
+  min-width: 0;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-pill);
 }
 
 .vote__btn {
@@ -22,6 +30,13 @@
   background: transparent;
   color: var(--muted);
   cursor: pointer;
+  transition: color 150ms ease-in-out, background-color 150ms ease-in-out, transform 150ms ease-in-out;
+}
+
+.vote--horizontal .vote__btn {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--radius-pill);
 }
 
 .vote__btn svg {
@@ -31,9 +46,8 @@
 }
 
 .vote__btn:hover:not(:disabled) {
-  border-color: var(--line);
-  background: var(--surface);
-  color: var(--ink);
+  background: var(--primary-wash);
+  color: var(--primary);
 }
 
 .vote__btn:disabled {
@@ -42,20 +56,31 @@
 }
 
 .vote__btn--active {
-  color: var(--accent);
-  border-color: var(--accent);
-  background: var(--surface);
+  color: var(--primary);
+  background: var(--primary-wash);
+  transform: scale(1.08);
 }
 
 .vote__btn--active-down {
-  color: var(--focus);
-  border-color: var(--focus);
-  background: var(--surface);
+  color: var(--badge-removed-ink);
+  background: var(--badge-removed-bg);
+  transform: scale(1.08);
 }
 
 .vote__score {
   min-width: 1.5rem;
   text-align: center;
+  font-size: var(--text-label);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vote__btn,
+  .vote__btn--active,
+  .vote__btn--active-down {
+    transition: none;
+    transform: none;
+  }
 }
