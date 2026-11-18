@@ -139,7 +139,26 @@ session quietly. A `401` on an *action* (create post, comment, reply, vote) clea
 
 ### What the app does
 
-- **`/`** the seeded communities.
+- **The shell (P4-4).** A header (logo, search box, **Create post**, user menu with Log out), a left sidebar (Home, Popular, All
+  communities, *Your communities* with `owner`, `admin` and `private` badges, Create community) and, on a community page, a right-hand
+  card (about, created date, member count, who runs it, the Join / Joined / Request to join / Pending button). Below 900 px the
+  sidebar is a drawer behind a menu button and the card moves above the feed. *Your communities* comes from the same list call as
+  the community list (the server fills `myMembership` for a caller with a token), so there is no extra endpoint. **Create post** goes
+  to the composer of the community being viewed, else to the community list to pick one.
+- **`/` (Home) and `/popular`** the hot feed across all public communities (`GET /api/popular`), with a loading skeleton, an empty
+  state and an error with Retry. **Home is not personalised**: there is no "posts from my communities" endpoint yet, so it shows
+  the same public feed as Popular; private communities never appear. Paging is `?page=N` for now (infinite scroll is P4-5).
+- **`/communities`** the community list (it used to be `/`).
+- **`/c/:slug`** states: public; private member; **private non-member** (a locked page with the name, the description and
+  "Request to join", from the 403 the server sends with the community's public info); **pending** (the same page, saying the
+  request is waiting, the button cancels it); deleted or unknown (the not-found page).
+- **`/create-community`** slug (live validation, a taken slug shown next to the field from the 409), name, description and a
+  **Public / Private** radio with a one-line explanation each (fixed for life).
+- **`/c/:slug/admin`** for the owner and admins: **Members** (a role dropdown for the owner only, Remove; an admin can remove plain
+  members only), **Join requests** (private communities: Approve / Reject), **Reports** (open reports: Dismiss, or Remove content). The
+  owner alone sees *Delete community*, with a type-the-name confirmation. The page only *offers* what the caller's role allows; the
+  server checks everything again (a plain member or an outsider gets 403 from every admin endpoint, tested in the browser flow
+  by calling them directly with a member's token).
 - **`/c/:slug`** the hot feed, 20 per page. The page number is in the URL (`?page=N`), so Back, Forward and sharing a link
   work. Each card shows the title (a link to the thread), a 200-character preview, score, comment count, `u/{authorId}` and
   a relative time (the exact time is in the tooltip). The score is read-only here. An empty feed explains that it only shows
@@ -215,7 +234,7 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | `scripts/search-eval.sh`, `search-eval.tsv` | the search evaluation list used to tune the cut |
 | `scripts/reindex.sh` | rebuild the vector index (needs `ADMIN_KEY`) |
 | `scripts/perf/k6/` | the k6 scenarios and runner; `scripts/perf/feed-perf.sh` is the 100k-post feed check |
-| `e2e/` | real-browser flows (playwright-core + Chrome) |
+| `e2e/` | real-browser flows (playwright-core + Chrome); `flows/p4-4.mjs` is the three-user check of the shell, membership and admin area (screenshots in `docs/screenshots/p4-4/`) |
 | `backend/Dockerfile`, `frontend/Dockerfile` | the api image (model and tokenizer native baked in) and the web image (nginx) |
 | `docs/` | [PROGRESS.md](docs/PROGRESS.md), [demo-script.md](docs/demo-script.md), [INTERVIEW.md](docs/INTERVIEW.md), screenshots |
 | `scripts/perf/` | throwaway feed performance check (100k posts, EXPLAIN ANALYZE, timings) |

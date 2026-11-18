@@ -101,13 +101,21 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* the header wraps to several rows here, so it is not sticky and the drawer opens right under it */
+  .site-header {
+    position: static;
+  }
+
+  .shell {
+    position: relative;
+  }
+
   .shell__sidebar {
     display: none;
-    position: fixed;
+    position: absolute;
     z-index: 15;
-    top: 3.6rem;
+    top: 0;
     left: 0;
-    bottom: 0;
     width: 16rem;
     max-height: none;
     background: var(--surface);

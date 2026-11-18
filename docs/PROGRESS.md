@@ -16,11 +16,16 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 | P4-1 | communities: visibility, membership, roles, one authorization predicate (backend) | done | 5868308 | verify 333 (22 new: VisibilityMatrixTest 5, MembershipTest 13, vector private-search 1, schema/security updates) | |
 | P4-2 | edit, save/hide, report, moderator removal (backend) | done | a33bb0f | verify 349 (16 new: EditTest 4, ModerationTest 5, ReportTest 3, LibraryTest 3, schema 1) | |
 | P4-3 | vote counts, sorting, karma, profile (backend) | done | 25ebd2c | verify 377 (20 new: FeedSortTest 9, CommentSortTest 5, VoteCountsTest 3, ProfileTest 3); mutation check on the downvotes update caught | `t=all` for top/controversial misses 200 ms at 100k posts (283-468 ms); no index added, logged in README |
-| P4-4 | frontend A: layout and communities | todo | | | |
+| P4-4 | frontend A: layout and communities | done | (see git log) | verify 384, ng test 91, e2e p4-4 passed (three users, 60+ checks, 18 screenshots in docs/screenshots/p4-4) | `/popular` backend added first (7be4413) |
 | P4-5 | frontend B: posts, comments, discovery | todo | | | |
 | P4-6 | polish and proof, v1.1 | todo | | | |
 
 ## Decisions I made on my own
+
+- **P4-4: Home is the popular feed.** There is no endpoint for "posts from the communities I joined", so Home and Popular show the same public feed and the page says so; a personalised Home would need a new endpoint (a join over `community_members`). Logged as the documented default.
+- **P4-4: `/popular` is cached** under `feed:popular:p1:s20` (hot, page 0, size 20, 45 s) and evicted by the same events as a community page; it is safe to share because the response never depends on the viewer (private posts are excluded for everybody, members included).
+- **P4-4: "Create post" in the header** goes to the composer of the community on screen, else to the community list. A global "pick a community" composer is not built.
+- **P4-4: delete community moved** from the community page to the admin page (owner only), as the plan says.
 
 (each with the reason)
 
@@ -51,6 +56,8 @@ Read this first when starting or resuming. Updated and pushed after every checkp
 - Windows memory pressure kills test JVMs and vitest workers ("Unable to allocate", exit 134): re-run once; stop the API/dev servers first.
 
 ## Measured numbers
+
+- **P4-4 (2026-11-18):** `GET /api/popular` backend: verify 384 tests, 0 failures (PopularFeedTest 5, FeedSortTest 10). Frontend: `ng test` 91 passed (was 74), `ng build` initial 310.6 kB raw / 85.5 kB transfer. The Playwright check `e2e/flows/p4-4.mjs` against `ng serve` + `spring-boot:run` passed on the second run: step 5 calls ten admin/membership endpoints with Bob's token (an outsider of the private community and a plain member of the public one), every one answered 403, and no token answered 401. The existing `deletes` flow was updated for the moved delete button and the inline 409 and passes. The `search` flow was NOT run (it needs the full container stack with Qdrant).
 
 - **P4-3 follow-up (2026-11-18):** `t=all` capped at 365 days (FeedSortTest 10, verify green). Benchmark with the cap, p50/p95: top t=all 110/135 (90-day spread), 100/111 (all in 7 days), 86/180 (3-year spread); controversial t=all 145/229, 145/206, 108/137. The cap removes no rows when all data is under a year old, so the gain over the uncapped run is mostly machine state; controversial t=all p95 is still marginally over 200 ms. **`scripts/demo.sh` against the live API: PASSED, steps 0 to 16, 0 failures** (API started and stopped by me).
 
