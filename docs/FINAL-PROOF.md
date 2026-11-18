@@ -113,10 +113,16 @@ If the account is fixed, re-run the workflow and add the result here.
 **Re-checked after the owner reported it fixed (2026-11-18, about 08:00 UTC):** `ci.yml` was given a `workflow_dispatch` trigger and run again, by a push
 ([run 44263219457](https://github.com/pulkit8690/community-discussion-platform/actions/runs/44263219457)) and by a manual dispatch
 ([run 44263295549](https://github.com/pulkit8690/community-discussion-platform/actions/runs/44263295549)). Both still ended `startup_failure` in 0 to 2 seconds, and the
-repository is still private. So no green run exists yet, the README has no CI badge and `v1.1` is **not tagged**; a tag that implies a green CI would be false.
+repository was still private. So no green run exists yet, the README has no CI badge and `v1.1` is **not tagged**; a tag that implies a green CI would be false.
 
 ## 7. What was not run
 
 - The `ci.yml` workflow itself (blocked, section 6).
 - A deployment to a real free-tier host (sizing above is from measurements, not a deploy).
 - A load test beyond the 30 s k6 scenarios (a 60 s, 200 rps push is in PROGRESS from v1.0).
+
+**Re-checked again once the repository was public (2026-11-18, 08:02 UTC):** with the repository public, a manual dispatch
+([run 44263594380](https://github.com/pulkit8690/community-discussion-platform/actions/runs/44263594380)) now **creates its jobs** (it was `startup_failure` before), but all three end
+`failure` after 2 seconds with no runner and no steps. The check-run annotation gives the exact cause:
+**"The job was not started because your account is locked due to a billing issue."** Making the repository public does not lift an account billing lock, so this is
+still blocked on the account's billing, not on the workflow. When the billing page is clear, run `gh workflow run ci.yml`, then add the badge, the green run link and the `v1.1` tag.
