@@ -1,127 +1,109 @@
 .crumbs {
-  margin: 0 0 var(--space-2);
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-
-.empty {
-  margin-top: var(--space-5);
-  padding: var(--space-4) var(--space-5);
-  border: 1px dashed var(--muted);
-  border-radius: var(--radius);
-}
-
-.feed {
-  list-style: none;
-  margin: var(--space-5) 0 0;
-  padding: 0;
-  border-top: 1px solid var(--line);
-}
-
-.post-card {
-  display: grid;
-  grid-template-columns: 3rem 1fr;
-  column-gap: var(--space-3);
-  padding: var(--space-4) 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.post-card__score {
-  padding-top: 0.15rem;
-  text-align: center;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
-.post-card__title {
-  margin: 0 0 var(--space-1);
-  font-size: 1.2rem;
-}
-
-.post-card__title a {
-  color: var(--ink);
-  text-decoration: none;
-}
-
-.post-card__title a:hover {
-  color: var(--accent);
-  text-decoration: underline;
-}
-
-.post-card__preview {
-  margin: 0 0 var(--space-2);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.post-card__meta {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-
-.pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: var(--space-5);
-}
-
-.pager__spacer {
-  display: inline-block;
-  min-width: 5rem;
-}
-
-.community-header h1 {
-  margin-bottom: var(--space-1);
-}
-
-.community-header__slug {
-  margin: 0 0 var(--space-2);
-  color: var(--muted);
-}
-
-.community-header__description {
-  max-width: var(--measure);
-  margin: 0 0 var(--space-2);
-  overflow-wrap: anywhere;
-}
-
-.community-header__owner {
   margin: 0 0 var(--space-3);
-  font-size: 0.9rem;
+  color: var(--muted);
+  font-size: var(--text-small);
 }
 
-.post-card__meta app-item-menu {
-  margin-left: var(--space-2);
+.crumbs a {
+  text-decoration: none;
+  font-weight: 500;
 }
 
-.community-header {
-  margin-bottom: var(--space-4);
+.crumbs a:hover {
+  text-decoration: underline;
 }
 
 .community-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 18rem;
-  gap: var(--space-5);
+  grid-template-columns: minmax(0, 1fr) 20rem;
+  gap: var(--gutter-wide);
   align-items: start;
+}
+
+.community-layout__main {
+  min-width: 0;
 }
 
 .community-layout__side {
   position: sticky;
-  top: 4.5rem;
+  top: 5rem;
 }
 
-.locked {
+/* header: a gradient banner with an initial avatar, then the name and the slug */
+.community-header {
+  position: relative;
+  margin-bottom: var(--space-4);
+  padding: 5.25rem var(--space-4) var(--space-4) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+
+.community-header::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 4rem;
+  background: linear-gradient(135deg, #4f46e5, #8b5cf6);
+}
+
+.community-header::after {
+  content: attr(data-initial);
+  position: absolute;
+  top: 2.25rem;
+  left: var(--space-4);
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border: 3px solid var(--surface);
+  border-radius: var(--radius-lg);
+  background: var(--primary-wash);
+  color: var(--primary-strong);
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.community-header h1 {
+  margin: 0 0 var(--space-1);
+  font-size: var(--text-lg);
+  line-height: 1.33;
+  overflow-wrap: anywhere;
+}
+
+.community-header__slug {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-small);
+}
+
+.empty {
   margin-top: var(--space-4);
   padding: var(--space-5);
-  border: 1px dashed var(--muted);
-  border-radius: var(--radius);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
+/* locked / pending private community */
+.locked {
+  margin-top: var(--space-4);
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--amber);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.locked h2 {
+  font-size: var(--text-md);
+}
+
 .locked__about {
+  color: var(--on-surface-variant);
   overflow-wrap: anywhere;
 }
 

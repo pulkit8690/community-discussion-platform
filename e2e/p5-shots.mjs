@@ -104,5 +104,24 @@ if (wanted('home-400')) {
     await shot(p, '03-home-drawer-400');
   });
 }
+if (wanted('community')) {
+  await as(S.owner, { width: 1280, height: 900 }, async (p) => {
+    await p.goto(`${BASE}/c/${S.pub}`);
+    await settle(p);
+    await shot(p, '04-community-page', true);
+  });
+  await as(S.dan, { width: 1280, height: 700 }, async (p) => {
+    await p.goto(`${BASE}/c/${S.priv}`);
+    await p.waitForSelector('[data-testid=locked-community]');
+    await settle(p);
+    await shot(p, '05-community-locked');
+  });
+  await as(S.owner, { width: 1280, height: 700 }, async (p) => {
+    await p.goto(`${BASE}/c/${S.locked}`);
+    await p.waitForSelector('[data-testid=pending-note]');
+    await settle(p);
+    await shot(p, '06-community-pending');
+  });
+}
 await browser.close();
 console.log('done ->', OUT);

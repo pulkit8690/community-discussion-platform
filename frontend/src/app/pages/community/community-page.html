@@ -4,7 +4,7 @@
   <div class="community-layout__main">
     @if (community.hasValue()) {
       @let c = community.value();
-      <header class="community-header">
+      <header class="community-header" [attr.data-initial]="c.name.charAt(0).toUpperCase()">
         <h1>{{ c.name }}</h1>
         <p class="community-header__slug">c/{{ c.slug }}@if (c.visibility === 'PRIVATE') { · private }</p>
       </header>

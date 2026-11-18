@@ -62,7 +62,9 @@ export function membershipState(community: CommunityResponse, loggedIn: boolean)
     }
   `,
   styles: `
-    .role-note { color: var(--muted); font-size: 0.9rem; }
+    :host { display: block; }
+    .btn { width: 100%; max-width: 20rem; }
+    .role-note { display: block; padding: 0.5rem 1rem; border: 1px solid var(--badge-admin-line); border-radius: var(--radius); background: var(--badge-admin-bg); color: var(--badge-admin-ink); font-size: var(--text-small); font-weight: 600; text-align: center; max-width: 20rem; }
   `,
 })
 export class MembershipButton {

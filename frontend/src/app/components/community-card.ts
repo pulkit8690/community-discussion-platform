@@ -21,35 +21,37 @@ import { MembershipButton } from './membership-button';
         <p class="card__about">{{ community().description }}</p>
       }
       <dl class="card__facts">
-        <div>
-          <dt>Created</dt>
-          <dd>{{ community().createdAt | date: 'mediumDate' }}</dd>
-        </div>
         @if (community().memberCount !== null) {
-          <div>
+          <div class="fact">
             <dt>Members</dt>
             <dd data-testid="member-count">{{ community().memberCount }}</dd>
           </div>
         }
-        @if (community().admins.length > 0) {
-          <div>
-            <dt>Run by</dt>
-            <dd data-testid="admins">
-              @for (name of community().admins; track name; let last = $last) {
-                u/{{ name }}@if (!last) {, }
-              }
-            </dd>
-          </div>
-        } @else if (community().ownerName === null) {
-          <div>
-            <dt>Run by</dt>
-            <dd>Nobody (a starter community)</dd>
-          </div>
-        }
+        <div class="fact">
+          <dt>Created</dt>
+          <dd class="fact__date">{{ community().createdAt | date: 'mediumDate' }}</dd>
+        </div>
       </dl>
-      <app-membership-button [community]="community()" (changed)="changed.emit()" />
+      <div class="card__action">
+        <app-membership-button [community]="community()" (changed)="changed.emit()" />
+      </div>
       @if (isLeader()) {
-        <p class="card__admin"><a [routerLink]="['/c', community().slug, 'admin']" data-testid="admin-link">Manage this community</a></p>
+        <p class="card__admin"><a class="btn btn--quiet btn--small" [routerLink]="['/c', community().slug, 'admin']" data-testid="admin-link">Manage this community</a></p>
+      }
+      @if (community().admins.length > 0) {
+        <h3 class="card__sub">Run by</h3>
+        <ul class="people" data-testid="admins">
+          @for (name of community().admins; track name) {
+            <li>
+              <span class="people__avatar" aria-hidden="true">{{ name.charAt(0).toUpperCase() }}</span>
+              <span class="people__name">u/{{ name }}</span>
+              <span class="pill" [class.pill--admin]="name === community().ownerName">{{ name === community().ownerName ? 'Owner' : 'Admin' }}</span>
+            </li>
+          }
+        </ul>
+      } @else if (community().ownerName === null) {
+        <h3 class="card__sub">Run by</h3>
+        <p class="card__about">Nobody (a starter community)</p>
       }
     </section>
   `,
