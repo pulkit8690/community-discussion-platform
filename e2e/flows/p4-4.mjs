@@ -45,7 +45,8 @@ export async function run(browser) {
   step('0. Home feed: loading skeleton and empty state (the two shots use intercepted /api/popular responses)');
   {
     const P = await newUser(browser);
-    await P.route('**/api/popular*', async (route) => { await new Promise((r) => setTimeout(r, 2500)); await route.continue(); });
+    // the test reloads while this is still waiting, which cancels the request: continue() then throws "Route is already handled" (expected, so swallowed)
+    await P.route('**/api/popular*', async (route) => { await new Promise((r) => setTimeout(r, 2500)); await route.continue().catch(() => {}); });
     await P.goto(`${BASE}/`);
     await P.waitForSelector('[data-testid=feed-loading]');
     check(true, 'the loading skeleton is visible while /api/popular is slow');
@@ -139,6 +140,8 @@ export async function run(browser) {
   await C.reload();
   await C.waitForSelector('[data-testid=community-card]');
   check((await C.locator('[data-testid=locked-community]').count()) === 0, 'Cara is no longer locked out');
+  // the card renders before the post list arrives: wait for the post (the check below still fails if it never does)
+  await C.waitForSelector('text=Secret plans', { timeout: 5000 }).catch(() => {});
   check((await C.content()).includes('Secret plans'), 'Cara now sees the private post');
   check((await sidebar(C)).includes(`c/${closed}`), 'the sidebar lists the private community for Cara');
   await shot(C, '11-private-member');

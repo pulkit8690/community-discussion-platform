@@ -72,6 +72,8 @@ export async function run(browser) {
   await first.locator('[data-testid=save-button]').click();
   await B.waitForSelector('[data-testid=toast]');
   check((await toast(B).innerText()).includes('Saved'), 'a toast confirms the save');
+  // the label can lag the toast by one render: wait for it (the check below still fails if it never arrives)
+  await first.locator('[data-testid=save-button]:has-text("Saved")').waitFor({ timeout: 5000 }).catch(() => {});
   check((await first.locator('[data-testid=save-button]').innerText()).includes('Saved'), 'the button now reads Saved');
   await shot(B, '01-save-toast');
   await B.reload();
@@ -223,6 +225,8 @@ export async function run(browser) {
   await B.click('.edit-form button:has-text("Save")');
   await B.waitForSelector('[data-testid=toast]:has-text("edit")');
   await B.waitForFunction(() => !document.querySelector('.edit-form'));
+  // the form closes before the list shows the label: wait for it (the check below still fails if it never arrives)
+  await B.locator('.comment', { hasText: `edited ${run}` }).locator('[data-testid=edited-label]').waitFor({ timeout: 5000 }).catch(() => {});
   check((await B.locator('.comment', { hasText: `edited ${run}` }).locator('[data-testid=edited-label]').count()) === 1, 'the comment shows the "edited" label');
 
   step('8. [removed] and [deleted] look different; Save on the post and on a comment');
