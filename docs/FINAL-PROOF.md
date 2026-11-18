@@ -110,6 +110,11 @@ way (the branch was deleted), so it is not `.github/workflows/ci.yml`. The cause
 settings of a private repository on a user account). **Blocked on account billing or settings; not worked around.** The proof of the suite is the local runs above.
 If the account is fixed, re-run the workflow and add the result here.
 
+**Re-checked after the owner reported it fixed (2026-11-18, about 08:00 UTC):** `ci.yml` was given a `workflow_dispatch` trigger and run again, by a push
+([run 44263219457](https://github.com/pulkit8690/community-discussion-platform/actions/runs/44263219457)) and by a manual dispatch
+([run 44263295549](https://github.com/pulkit8690/community-discussion-platform/actions/runs/44263295549)). Both still ended `startup_failure` in 0 to 2 seconds, and the
+repository is still private. So no green run exists yet, the README has no CI badge and `v1.1` is **not tagged**; a tag that implies a green CI would be false.
+
 ## 7. What was not run
 
 - The `ci.yml` workflow itself (blocked, section 6).
