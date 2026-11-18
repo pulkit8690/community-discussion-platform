@@ -17,7 +17,7 @@ class ClientKeyResolverTest {
     private static AnswerProperties props(boolean trust, String... proxies) {
         return new AnswerProperties(true, 6, 1200, Duration.ofMinutes(10), Duration.ofSeconds(8), trust, List.of(proxies),
                 new AnswerProperties.RateLimit(10), new AnswerProperties.Breaker(10, 5, 50, Duration.ofSeconds(30)),
-                new AnswerProperties.Llm("", "https://example.invalid", ""));
+                new AnswerProperties.Llm("", "https://example.invalid", "", ""));
     }
 
     private static MockHttpServletRequest request(String remote, String forwardedFor) {

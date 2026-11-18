@@ -71,9 +71,13 @@ class GroqWireTest {
     }
 
     private AnswerLlm client(Duration timeout) {
+        return client(timeout, "");
+    }
+
+    private AnswerLlm client(Duration timeout, String reasoningEffort) {
         AnswerProperties props = new AnswerProperties(true, 6, 1200, Duration.ofMinutes(10), timeout, false, List.of(),
                 new AnswerProperties.RateLimit(10), new AnswerProperties.Breaker(10, 5, 50, Duration.ofSeconds(30)),
-                new AnswerProperties.Llm(KEY, "http://127.0.0.1:" + server.getAddress().getPort() + "/openai", "llama-test"));
+                new AnswerProperties.Llm(KEY, "http://127.0.0.1:" + server.getAddress().getPort() + "/openai", "llama-test", reasoningEffort));
         return new GroqAnswerLlm(AnswerLlmConfig.chatModel(props), "llama-test");
     }
 
@@ -85,7 +89,13 @@ class GroqWireTest {
         assertThat(auth).containsExactly("Bearer " + KEY);
         String body = bodies.getFirst();
         assertThat(body).contains("\"model\":\"llama-test\"").contains("SYSTEM RULES").contains("Question: q")
-                .contains("\"role\":\"system\"").contains("\"role\":\"user\"").contains("0.2").contains("400");
+                .contains("\"role\":\"system\"").contains("\"role\":\"user\"").contains("0.2").contains("600").doesNotContain("reasoning_effort");
+    }
+
+    @Test
+    void sendsReasoningEffortOnlyWhenConfigured() {
+        client(Duration.ofSeconds(5), "low").complete("s", "u");
+        assertThat(bodies.getFirst()).contains("\"reasoning_effort\":\"low\"");
     }
 
     @Test

@@ -36,7 +36,7 @@ class AnswerServiceTest {
     private AnswerService service(boolean enabled) {
         AnswerProperties props = new AnswerProperties(enabled, 6, 1200, Duration.ofMinutes(10), Duration.ofSeconds(8), false,
                 List.of(), new AnswerProperties.RateLimit(10), new AnswerProperties.Breaker(10, 5, 50, Duration.ofSeconds(30)),
-                new AnswerProperties.Llm("", "https://example.invalid", "m"));
+                new AnswerProperties.Llm("", "https://example.invalid", "m", ""));
         return new AnswerService(props, search, jdbc, llmProvider, cache, new SimpleMeterRegistry());
     }
 

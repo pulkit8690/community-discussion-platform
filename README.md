@@ -323,6 +323,7 @@ score, and a new post appears in the feed at once because creating a post evicts
 | `ANSWER_ENABLED` | no | `false` | turns the AI Answer feature on. Off = the endpoint answers `DISABLED` and the search page shows no summary card |
 | `GROQ_API_KEY` | only for AI Answer | none | your Groq key. **Never has a default and is never committed**: put it in your own `.env` (gitignored) and export it in the shell that runs the API |
 | `GROQ_MODEL` | only for AI Answer | none | the Groq model id (no guessed default; see [AI Answer](#ai-answer) for the one this project uses) |
+| `GROQ_REASONING_EFFORT` | no | blank (not sent) | `low` for reasoning models such as `openai/gpt-oss-20b`, so hidden reasoning tokens do not eat the 600-token cap |
 | `GROQ_BASE_URL` | no | `https://api.groq.com/openai` | the OpenAI-compatible endpoint (`/v1` is added once by the client) |
 | `GROQ_TIMEOUT` | no | `8s` | hard time limit for one model call (also the HTTP read timeout) |
 | `ANSWER_TRUST_FORWARDED_FOR`, `ANSWER_TRUSTED_PROXIES` | no | `false`, empty | rate-limit key behind a reverse proxy, see [AI Answer](#ai-answer). The compose `api` service turns it on for the compose network |
@@ -619,7 +620,7 @@ private ranges of the compose network.
    `api` container (no default for the key): `docker compose --profile full up -d --wait`. From source, `export` the same variables in
    the shell that runs the API (Spring Boot does not read `.env`).
 
-**Model used:** to be recorded here after the live run (chosen from Groq's live model list: small, fast, good at following instructions).
+**Model used: `openai/gpt-oss-20b` with `GROQ_REASONING_EFFORT=low`** (11 models were on Groq's live list on 2026-11-18; the chat-capable ones were `gpt-oss-20b`, `gpt-oss-120b`, `qwen/qwen3.8-27b` and `allam-2-7b`; this is the small, fast one). It is a reasoning model, so hidden reasoning tokens count against the 600-token cap: on a sample prompt `low` used about 150 completion tokens and the default 280 to 350. Cold answers took 0.6 to 1.8 s (details in `docs/FINAL-PROOF.md` section 8.4). Any other OpenAI-compatible chat model works through `GROQ_MODEL`; leave `GROQ_REASONING_EFFORT` blank for models that do not take it.
 
 ### Known limits
 

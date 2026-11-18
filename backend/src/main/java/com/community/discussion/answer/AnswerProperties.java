@@ -50,7 +50,10 @@ public record AnswerProperties(
     public record Llm(
             @DefaultValue("") String apiKey,
             @DefaultValue("https://api.groq.com/openai") String baseUrl,
-            @DefaultValue("") String model) {
+            @DefaultValue("") String model,
+            /* Optional reasoning_effort for reasoning models such as openai/gpt-oss-20b ("low" keeps the hidden reasoning small).
+               Blank = not sent, which is right for models that do not take it. */
+            @DefaultValue("") String reasoningEffort) {
 
         public boolean configured() {
             return !apiKey.isBlank() && !model.isBlank();

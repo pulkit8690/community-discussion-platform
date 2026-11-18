@@ -20,7 +20,8 @@ import org.springframework.context.annotation.Configuration;
 class AnswerLlmConfig {
 
     static final double TEMPERATURE = 0.2;
-    static final int MAX_COMPLETION_TOKENS = 400;
+    /** Room for the answer plus any hidden reasoning tokens of a reasoning model (they count against this cap). */
+    static final int MAX_COMPLETION_TOKENS = 600;
 
     @Bean
     CircuitBreaker answerLlmBreaker(AnswerProperties properties) {
@@ -53,17 +54,18 @@ class AnswerLlmConfig {
     /** No SDK retries (a retry would stretch past the time limit); the SDK's own timeout matches ours so the socket is released too. */
     static ChatModel chatModel(AnswerProperties properties) {
         AnswerProperties.Llm llm = properties.llm();
-        return OpenAiChatModel.builder()
-                .options(OpenAiChatOptions.builder()
-                        .baseUrl(sdkBaseUrl(llm.baseUrl()))
-                        .apiKey(llm.apiKey())
-                        .model(llm.model())
-                        .temperature(TEMPERATURE)
-                        .maxCompletionTokens(MAX_COMPLETION_TOKENS)
-                        .timeout(properties.timeout())
-                        .maxRetries(0)
-                        .build())
-                .build();
+        OpenAiChatOptions.Builder options = OpenAiChatOptions.builder()
+                .baseUrl(sdkBaseUrl(llm.baseUrl()))
+                .apiKey(llm.apiKey())
+                .model(llm.model())
+                .temperature(TEMPERATURE)
+                .maxCompletionTokens(MAX_COMPLETION_TOKENS)
+                .timeout(properties.timeout())
+                .maxRetries(0);
+        if (!llm.reasoningEffort().isBlank()) {
+            options.reasoningEffort(llm.reasoningEffort().strip());
+        }
+        return OpenAiChatModel.builder().options(options.build()).build();
     }
 
     /** GROQ_BASE_URL is https://api.groq.com/openai; the OpenAI SDK appends /chat/completions, so the /v1 goes on here. */
