@@ -153,6 +153,72 @@ export interface FeedResponse {
   hasNext: boolean;
 }
 
+/** Home: the caller's joined communities, or the public feed (personalised=false) when they have joined none. */
+export interface HomeFeedResponse extends FeedResponse {
+  personalised: boolean;
+}
+
+// ---- saved, profiles ----------------------------------------------------------------------------
+
+export interface SavedItem {
+  type: 'POST' | 'COMMENT';
+  savedAt: string;
+  /** The id of the saved post or comment. */
+  id: number;
+  /** The post to open: for a comment, the post it is in. */
+  postId: number;
+  /** The post title (for a comment, the title of its post). */
+  title: string;
+  preview: string;
+  score: number;
+  communitySlug: string;
+  authorName: string | null;
+  createdAt: string;
+  commentCount: number;
+}
+
+export interface SavedPage {
+  items: SavedItem[];
+  page: number;
+  size: number;
+  hasNext: boolean;
+}
+
+export interface Profile {
+  username: string;
+  createdAt: string;
+  postKarma: number;
+  commentKarma: number;
+  totalKarma: number;
+}
+
+export interface UserPost {
+  id: number;
+  title: string;
+  bodyPreview: string;
+  score: number;
+  communitySlug: string;
+  createdAt: string;
+  commentCount: number;
+}
+
+export interface UserComment {
+  id: number;
+  postId: number;
+  postTitle: string;
+  preview: string;
+  score: number;
+  communitySlug: string;
+  createdAt: string;
+}
+
+export interface Paged<T> {
+  items: T[];
+  page: number;
+  size: number;
+  hasNext: boolean;
+}
+
 // ---- posts, comments, thread --------------------------------------------------------------------
 
 export interface CreatePostRequest {
