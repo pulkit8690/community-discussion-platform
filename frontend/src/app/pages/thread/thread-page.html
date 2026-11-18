@@ -3,7 +3,7 @@
   <button class="btn btn--quiet" type="button" (click)="thread.reload()">Try again</button>
 } @else if (thread.hasValue()) {
   @let t = thread.value();
-  <p class="crumbs"><a routerLink="/">Communities</a></p>
+  <p class="crumbs"><a routerLink="/communities">Communities</a></p>
   <article class="post">
     <div class="post__vote">
       @if (!t.post.deleted) {

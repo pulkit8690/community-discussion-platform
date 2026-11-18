@@ -4,8 +4,15 @@ export const routes: Routes = [
   {
     path: '',
     pathMatch: 'full',
-    title: 'Communities',
-    loadComponent: () => import('./pages/communities/community-list-page').then((m) => m.CommunityListPage),
+    title: 'Home',
+    data: { mode: 'home' },
+    loadComponent: () => import('./pages/feed/feed-page').then((m) => m.FeedPage),
+  },
+  {
+    path: 'popular',
+    title: 'Popular',
+    data: { mode: 'popular' },
+    loadComponent: () => import('./pages/feed/feed-page').then((m) => m.FeedPage),
   },
   {
     path: 'communities',
