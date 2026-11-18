@@ -184,6 +184,13 @@ export interface SavedPage {
   hasNext: boolean;
 }
 
+/** The caller's own state for one post (GET /api/me/post-states). Posts the caller cannot read are left out. */
+export interface PostState {
+  myVote: number;
+  saved: boolean;
+  hidden: boolean;
+}
+
 export interface Profile {
   username: string;
   createdAt: string;

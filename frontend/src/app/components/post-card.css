@@ -1,0 +1,10 @@
+:host { display: contents; }
+.post-card { display: grid; grid-template-columns: 3rem 1fr; column-gap: var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--line); list-style: none; }
+.post-card__score { padding-top: 0.15rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--muted); }
+.post-card__title { margin: 0 0 var(--space-1); font-size: 1.2rem; }
+.post-card__title a { color: var(--ink); text-decoration: none; }
+.post-card__title a:hover { color: var(--accent); text-decoration: underline; }
+.post-card__preview { margin: 0 0 var(--space-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.post-card__meta { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.link-button { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; cursor: pointer; }
+.post-card__meta app-item-menu { margin-left: var(--space-2); }

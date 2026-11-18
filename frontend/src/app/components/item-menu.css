@@ -41,12 +41,20 @@
   padding: var(--space-2) var(--space-3);
   border: 0;
   background: transparent;
-  color: var(--danger);
+  color: var(--ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
 
 .menu__item:hover {
+  background: var(--paper);
+}
+
+.menu__item--danger {
+  color: var(--danger);
+}
+
+.menu__item--danger:hover {
   background: var(--danger-bg);
 }

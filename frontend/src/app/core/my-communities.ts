@@ -19,6 +19,12 @@ export class MyCommunities {
       .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name)),
   );
 
+  /** True when the person is an ACTIVE owner or admin of the community with this id (the server still decides). */
+  isLeader(communityId: number): boolean {
+    const role = this.all().find((c) => c.id === communityId)?.myMembership;
+    return role?.status === 'ACTIVE' && (role.role === 'OWNER' || role.role === 'ADMIN');
+  }
+
   refresh(): void {
     this.api.list().subscribe({
       next: (list) => this.all.set(list),

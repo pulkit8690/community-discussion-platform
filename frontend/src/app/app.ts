@@ -4,12 +4,13 @@ import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router
 import { filter, map } from 'rxjs';
 import { LeftSidebar } from './components/left-sidebar';
 import { SearchBox } from './components/search-box';
+import { ToastHost } from './components/toast-host';
 import { AuthService } from './core/auth.service';
 import { MyCommunities } from './core/my-communities';
 
 @Component({
   selector: 'app-root',
-  imports: [RouterOutlet, RouterLink, SearchBox, LeftSidebar],
+  imports: [RouterOutlet, RouterLink, SearchBox, LeftSidebar, ToastHost],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })

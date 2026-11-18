@@ -41,7 +41,7 @@ let nextId = 0;
         }
         <div class="form-actions form-actions--tight">
           <button #confirmButton class="btn btn--danger" type="button" [disabled]="!canConfirm()" (click)="confirmed.emit()">
-            {{ busy() ? 'Deleting…' : confirmLabel() }}
+            {{ busy() ? busyLabel() : confirmLabel() }}
           </button>
           <button class="btn btn--quiet" type="button" [disabled]="busy()" (click)="cancel()">Cancel</button>
         </div>
@@ -53,6 +53,8 @@ export class ConfirmDialog {
   readonly heading = input.required<string>();
   readonly message = input.required<string>();
   readonly confirmLabel = input('Delete');
+  /** What the confirm button says while the request runs. */
+  readonly busyLabel = input('Deleting…');
   /** When set, this exact text must be typed before the confirm button works. */
   readonly requireText = input<string | null>(null);
   readonly busy = input(false);
