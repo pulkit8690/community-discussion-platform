@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { FeedResponse } from './api-types';
+import { FeedResponse, HomeFeedResponse } from './api-types';
 
 @Injectable({ providedIn: 'root' })
 export class FeedApi {
@@ -20,5 +20,11 @@ export class FeedApi {
   popular(page = 0, size = 20): Observable<FeedResponse> {
     const params = new HttpParams().set('page', page).set('size', size);
     return this.http.get<FeedResponse>('/api/popular', { params });
+  }
+
+  /** Needs a token. Posts from the communities the caller joined; the public feed (personalised=false) when they joined none. */
+  home(page = 0, size = 20): Observable<HomeFeedResponse> {
+    const params = new HttpParams().set('page', page).set('size', size);
+    return this.http.get<HomeFeedResponse>('/api/feed/home', { params });
   }
 }

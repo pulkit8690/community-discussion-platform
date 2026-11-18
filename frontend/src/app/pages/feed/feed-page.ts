@@ -1,17 +1,20 @@
 import { Component, computed, input } from '@angular/core';
+
 import { rxResource } from '@angular/core/rxjs-interop';
 import { inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FeedApi } from '../../api/feed-api';
 import { TimeAgo } from '../../components/time-ago';
+import { AuthService } from '../../core/auth.service';
 import { describeError } from '../../core/problem';
 
 const PAGE_SIZE = 20; // the shape the server caches
 
 /**
- * Home and Popular: the hot feed across every PUBLIC community (GET /api/popular). Both routes use this page; they differ
- * only in the heading. Home is not personalised yet: there is no "posts from my communities" endpoint, so it shows the same
- * public feed (logged in or not) and says so. The page number lives in the URL (?page=N). Infinite scroll arrives with P4-5.
+ * Popular: the hot feed across every PUBLIC community (GET /api/popular). Home: for a signed-in person the hot posts of the
+ * communities they joined (GET /api/feed/home); when they joined none the server answers with the public feed and
+ * personalised=false, and the page says so. A visitor who is not signed in gets the public feed. The page number lives in the
+ * URL (?page=N).
  */
 @Component({
   selector: 'app-feed-page',
@@ -20,11 +23,24 @@ const PAGE_SIZE = 20; // the shape the server caches
   template: `
     <h1>{{ mode() === 'popular' ? 'Popular' : 'Home' }}</h1>
     <p class="muted">
-      The hottest posts of the last 7 days across all public communities.
-      @if (mode() === 'home') {
-        <span>Home is not personalised yet; private communities are never listed here.</span>
+      @if (mode() === 'home' && auth.isLoggedIn() && (!feed.hasValue() || personalised())) {
+        The hottest posts of the last 7 days from your communities.
+      } @else {
+        The hottest posts of the last 7 days across all public communities.
       }
     </p>
+    @if (mode() === 'home' && !auth.isLoggedIn()) {
+      <p class="note" data-testid="home-note-anonymous">
+        You are looking at the public feed. <a routerLink="/login">Log in</a> to see posts from the communities you join.
+      </p>
+    } @else if (mode() === 'home' && feed.hasValue() && !personalised()) {
+      <p class="note" data-testid="home-note-fallback">
+        You have not joined any community yet, so this is the public feed. Join some from
+        <a routerLink="/communities">All communities</a> and they will show up here.
+      </p>
+    } @else if (mode() === 'home' && feed.hasValue()) {
+      <p class="note" data-testid="home-note-personal">Posts from the communities you joined.</p>
+    }
 
     @if (errorText(); as message) {
       <div class="alert" role="alert"><p>{{ message }}</p></div>
@@ -87,6 +103,7 @@ const PAGE_SIZE = 20; // the shape the server caches
 })
 export class FeedPage {
   private readonly api = inject(FeedApi);
+  protected readonly auth = inject(AuthService);
 
   /** Route data: 'home' or 'popular'. */
   readonly mode = input<'home' | 'popular'>('home');
@@ -100,8 +117,14 @@ export class FeedPage {
   protected readonly path = computed(() => (this.mode() === 'popular' ? '/popular' : '/'));
 
   protected readonly feed = rxResource({
-    params: () => ({ page: this.pageNumber() }),
-    stream: ({ params }) => this.api.popular(params.page, PAGE_SIZE),
+    params: () => ({ page: this.pageNumber(), home: this.mode() === 'home' && this.auth.isLoggedIn() }),
+    stream: ({ params }) => (params.home ? this.api.home(params.page, PAGE_SIZE) : this.api.popular(params.page, PAGE_SIZE)),
+  });
+
+  /** True unless the server said the signed-in person joined nothing and sent the public feed instead. */
+  protected readonly personalised = computed(() => {
+    const value = this.feed.hasValue() ? this.feed.value() : null;
+    return value !== null && 'personalised' in value ? value.personalised : false;
   });
 
   protected readonly errorText = computed(() => {
