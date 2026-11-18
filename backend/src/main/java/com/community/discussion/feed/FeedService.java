@@ -78,8 +78,16 @@ public class FeedService {
 
     /** {@code popular}: every live PUBLIC community instead of one; a private community's posts can never be a candidate. */
     static String sql(FeedSort sort, boolean windowed, boolean popular) {
-        String scope = popular ? "community_id IN (SELECT id FROM communities WHERE deleted_at IS NULL AND visibility = 'PUBLIC')"
-                : "community_id = :cid";
+        return sql(sort, windowed, popular ? POPULAR_SCOPE : "community_id = :cid");
+    }
+
+    private static final String POPULAR_SCOPE = "community_id IN (SELECT id FROM communities WHERE deleted_at IS NULL AND visibility = 'PUBLIC')";
+
+    /** The communities the viewer is an ACTIVE member of (private ones included: the viewer may read them), not deleted. */
+    private static final String JOINED_SCOPE = "community_id IN (SELECT m.community_id FROM community_members m JOIN communities jc ON jc.id = m.community_id "
+            + "WHERE m.user_id = :uid AND m.status = 'ACTIVE' AND jc.deleted_at IS NULL)";
+
+    static String sql(FeedSort sort, boolean windowed, String scope) {
         return "SELECT p.id, p.title, p.body_preview, p.score, p.author_id, u.username AS author_name, p.community_id, p.created_at, cm.slug AS community_slug,\n"
                 + "       (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL AND c.removed_at IS NULL) AS comment_count\n"
                 + "FROM (\n"
@@ -101,7 +109,7 @@ public class FeedService {
      */
     public FeedResponse popular(int page, int size, FeedSort sort, FeedPeriod period) {
         if (sort != FeedSort.HOT || !FeedCache.isCacheable(page, size)) {
-            return loadRows(null, page, size, sort, period);
+            return loadRows(null, null, page, size, sort, period);
         }
         FeedCache.Lookup lookup = cache.getPopular();
         if (lookup.status() == FeedCache.Lookup.Status.HIT) {
@@ -109,25 +117,43 @@ public class FeedService {
             return lookup.value();
         }
         cacheMisses.increment();
-        FeedResponse fresh = loadRows(null, page, size, sort, period);
+        FeedResponse fresh = loadRows(null, null, page, size, sort, period);
         if (lookup.status() == FeedCache.Lookup.Status.MISS) {
             cache.putPopular(fresh);
         }
         return fresh;
     }
 
-    private FeedResponse load(Community community, int page, int size, FeedSort sort, FeedPeriod period) {
-        return loadRows(community.getId(), page, size, sort, period);
+    /**
+     * Home: hot (or another sort) posts from the communities the viewer has joined, never cached (it depends on the viewer). A viewer
+     * with no joined community gets the public (popular) feed instead, and {@code personalised} says which one this is.
+     */
+    public HomeFeedResponse home(long viewerId, int page, int size, FeedSort sort, FeedPeriod period) {
+        Integer joined = jdbc.sql("SELECT COUNT(*) FROM community_members m JOIN communities c ON c.id = m.community_id "
+                        + "WHERE m.user_id = :uid AND m.status = 'ACTIVE' AND c.deleted_at IS NULL")
+                .param("uid", viewerId).query(Integer.class).single();
+        if (joined == 0) {
+            return HomeFeedResponse.of(popular(page, size, sort, period), false);
+        }
+        return HomeFeedResponse.of(loadRows(null, viewerId, page, size, sort, period), true);
     }
 
-    /** {@code communityId == null} means the popular scope. */
-    private FeedResponse loadRows(Long communityId, int page, int size, FeedSort sort, FeedPeriod period) {
+    private FeedResponse load(Community community, int page, int size, FeedSort sort, FeedPeriod period) {
+        return loadRows(community.getId(), null, page, size, sort, period);
+    }
+
+    /** One community when {@code communityId} is set, the viewer's joined communities when {@code viewerId} is set, else all public ones. */
+    private FeedResponse loadRows(Long communityId, Long viewerId, int page, int size, FeedSort sort, FeedPeriod period) {
         // the connection's session zone is forced to UTC (application.yml), so a UTC LocalDateTime is exact
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
 
         // one extra row tells us whether a next page exists, without a COUNT(*)
         Instant since = sort.windowStart(clock.instant(), period);
-        List<FeedItem> rows = (communityId == null ? jdbc.sql(sql(sort, since != null, true)) : jdbc.sql(sql(sort, since != null, false)).param("cid", communityId))
+        boolean windowed = since != null;
+        JdbcClient.StatementSpec statement = communityId != null ? jdbc.sql(sql(sort, windowed, false)).param("cid", communityId)
+                : viewerId != null ? jdbc.sql(sql(sort, windowed, JOINED_SCOPE)).param("uid", viewerId)
+                : jdbc.sql(sql(sort, windowed, true));
+        List<FeedItem> rows = statement
                 .param("now", now)
                 .param("since", since == null ? now : LocalDateTime.ofInstant(since, ZoneOffset.UTC))
                 .param("limit", size + 1)

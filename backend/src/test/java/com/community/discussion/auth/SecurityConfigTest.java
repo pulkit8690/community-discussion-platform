@@ -96,7 +96,7 @@ class SecurityConfigTest extends AbstractAuthTest {
 
     /** Everything that is not explicitly public needs a token, including paths that do not exist (deny by default). */
     @ParameterizedTest
-    @ValueSource(strings = {"/api/me", "/api/nope", "/api/communities/java/posts", "/api/communities/java/members", "/api/communities/java/join-requests",
+    @ValueSource(strings = {"/api/me", "/api/feed/home", "/api/nope", "/api/communities/java/posts", "/api/communities/java/members", "/api/communities/java/join-requests",
             "/api/communities/java/feed/extra", "/api/posts/1/comments", "/api/posts/1/vote",
             "/actuator/info", "/actuator/metrics"})
     void everythingElseNeedsAToken(String path) throws Exception {
