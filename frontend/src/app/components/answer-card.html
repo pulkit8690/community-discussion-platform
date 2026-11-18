@@ -1,0 +1,62 @@
+@if (loading()) {
+  <section class="answer" aria-busy="true" aria-label="Summary, loading" data-testid="answer-skeleton">
+    <header class="answer__head">
+      <h2 class="answer__title">Summary</h2>
+      <span class="answer__badge" title="Written by an AI model from the posts below">AI</span>
+    </header>
+    <div class="skeleton" aria-hidden="true">
+      <span class="skeleton__line"></span>
+      <span class="skeleton__line"></span>
+      <span class="skeleton__line skeleton__line--short"></span>
+    </div>
+    <p class="muted answer__status" role="status">Writing a summary from the best posts…</p>
+  </section>
+} @else if (answered(); as a) {
+  <section class="answer" aria-label="Summary" data-testid="answer-card">
+    <header class="answer__head">
+      <h2 class="answer__title">Summary</h2>
+      <span class="answer__badge" title="Written by an AI model from the posts below" data-testid="answer-badge">AI</span>
+    </header>
+
+    <p class="answer__text" data-testid="answer-text">
+      @for (part of parts(); track $index) {
+        @if (part.kind === 'text') {
+          <span>{{ part.text }}</span>
+        } @else {
+          <a class="cite" [href]="'#' + sourceId(part.n)" [attr.aria-label]="'Source ' + part.n" data-testid="answer-cite" (click)="jump($event, part.n)">{{ part.n }}</a>
+        }
+      }
+    </p>
+
+    <h3 class="answer__sources-title">Sources</h3>
+    <ol class="sources" data-testid="answer-sources">
+      @for (s of a.sources; track s.n) {
+        <li
+          class="source"
+          [id]="sourceId(s.n)"
+          tabindex="-1"
+          [class.source--active]="highlighted() === s.n"
+          data-testid="answer-source"
+        >
+          <span class="source__n" aria-hidden="true">{{ s.n }}</span>
+          <div class="source__body">
+            <a class="chip" [routerLink]="['/c', s.communitySlug]">c/{{ s.communitySlug }}</a>
+            <a class="source__title" [routerLink]="['/posts', s.postId]">{{ s.title }}</a>
+            <span class="source__meta">u/{{ s.authorName }} · <app-time-ago [iso]="s.createdAt" /></span>
+          </div>
+        </li>
+      }
+    </ol>
+
+    <p class="answer__note" data-testid="answer-note">AI-generated, check the sources.</p>
+  </section>
+} @else if (noAnswer()) {
+  <section class="answer answer--empty" aria-label="Summary" data-testid="answer-empty">
+    <header class="answer__head">
+      <h2 class="answer__title">Summary</h2>
+      <span class="answer__badge" title="Written by an AI model from the posts below">AI</span>
+    </header>
+    <p class="answer__text">No summary yet: the posts here do not clearly answer this question. The results below may still help.</p>
+    <p class="answer__note">AI-generated, check the sources.</p>
+  </section>
+}

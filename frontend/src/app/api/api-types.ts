@@ -324,6 +324,30 @@ export interface SearchResponse {
   servedBy: 'vector' | 'fulltext';
 }
 
+// ---- AI Answer -----------------------------------------------------------------------------------
+
+/** ANSWERED has text and sources; NO_ANSWER is a friendly empty state; UNAVAILABLE and DISABLED show no card at all. */
+export type AnswerStatus = 'ANSWERED' | 'NO_ANSWER' | 'UNAVAILABLE' | 'DISABLED';
+
+/** One cited post. `n` is the number used by the [n] markers in the answer text. */
+export interface AnswerSource {
+  n: number;
+  postId: number;
+  title: string;
+  communitySlug: string;
+  authorName: string;
+  createdAt: string;
+}
+
+/** GET /api/search/answer. `answer` is plain text (never HTML); `sources` holds only the cited posts, numbered 1..k. */
+export interface AnswerResponse {
+  status: AnswerStatus;
+  answer: string | null;
+  sources: AnswerSource[];
+  cached: boolean;
+  model: string | null;
+}
+
 // ---- votes --------------------------------------------------------------------------------------
 
 /** 1 up, -1 down, 0 remove my vote. Sent as a JSON number, never a string (see the note at the top). */

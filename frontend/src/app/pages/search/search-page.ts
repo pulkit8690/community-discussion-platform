@@ -2,6 +2,7 @@ import { Component, computed, inject, input } from '@angular/core';
 import { rxResource } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { SearchApi } from '../../api/search-api';
+import { AnswerCard } from '../../components/answer-card';
 import { TimeAgo } from '../../components/time-ago';
 import { describeError } from '../../core/problem';
 
@@ -14,7 +15,7 @@ export const MIN_QUERY_LENGTH = 2;
  */
 @Component({
   selector: 'app-search-page',
-  imports: [RouterLink, TimeAgo],
+  imports: [RouterLink, TimeAgo, AnswerCard],
   templateUrl: './search-page.html',
   styleUrl: './search-page.css',
 })

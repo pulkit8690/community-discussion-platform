@@ -2,6 +2,13 @@
 
 @if (tooShort()) {
   <p class="muted" data-testid="search-hint">Type at least 2 characters in the box above to search posts.</p>
+} @else {
+  <!-- Independent of the results below: it loads (or fails) on its own and never blocks them. -->
+  <app-answer-card [q]="query()" />
+}
+
+@if (tooShort()) {
+  <!-- hint shown above -->
 } @else if (errorView(); as e) {
   <div class="alert" role="alert"><p>{{ e.summary }}</p></div>
   <button class="btn btn--quiet" type="button" (click)="search.reload()">Try again</button>
