@@ -43,7 +43,7 @@ async function setup() {
   const posts = [
     [dan, 'RFC & Roadmap: Preparing your codebases for React Server Components in Next.js 15 & Remix', long('With async request APIs and static generation defaults changing across leading meta-frameworks, here is the architectural impact.')],
     [elena, 'Angular Signals vs React Compiler: Benchmarking reactivity overhead in 50,000 DOM nodes', long('We built identical virtualized canvas-rendered data grids in Angular 18 and React 19.')],
-    [marcus, 'Caching high-velocity live feeds with Redis Streams, Kafka and HTTP 304 ETags', long('How we scaled our Reddit-style discussion feeds to handle 2.5 million concurrent connections without cache stampedes.')],
+    [marcus, 'Container queries in a design system migration: what broke and what got simpler', long('We moved forty components from viewport breakpoints to container queries and tracked the layout regressions.')],
     [owner, 'Spring Boot 4 Milestone 1 introduces Native AOT for full-stack SSR endpoints', long('Testing out Spring Boot 4 early milestone binaries with GraalVM. Cold start times dropped from 1.8s down to 34ms.')],
     [dan, 'This one will be deleted by its author', 'Short body.'],
     [elena, 'Removed by a moderator for spam', 'Buy my course!'],

@@ -22,18 +22,25 @@ import { TimeAgo } from './time-ago';
         <span class="visually-hidden">Score: </span>{{ item().score }}
       </div>
       <div class="post-card__main">
-        <h2 class="post-card__title"><a [routerLink]="['/posts', item().id]">{{ item().title }}</a></h2>
-        <p class="post-card__preview">{{ preview() }}</p>
         <p class="post-card__meta">
           @if (showCommunity()) {
-            <a [routerLink]="['/c', item().communitySlug]">c/{{ item().communitySlug }}</a> ·
+            <a class="post-card__community" [routerLink]="['/c', item().communitySlug]">c/{{ item().communitySlug }}</a>
           }
-          u/{{ item().authorName }} · <app-time-ago [iso]="item().createdAt" /> ·
-          <a [routerLink]="['/posts', item().id]">{{ item().commentCount }} {{ item().commentCount === 1 ? 'comment' : 'comments' }}</a>
+          <span>Posted by u/{{ item().authorName }}</span>
+          <span class="post-card__dot" aria-hidden="true">·</span>
+          <app-time-ago [iso]="item().createdAt" />
+        </p>
+        <h2 class="post-card__title"><a [routerLink]="['/posts', item().id]">{{ item().title }}</a></h2>
+        <p class="post-card__preview">{{ preview() }}</p>
+        <div class="post-card__actions">
+          <a class="post-card__action" [routerLink]="['/posts', item().id]">
+            <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3.5 4.5h13v9h-7l-3.5 3v-3H3.5z" /></svg>
+            {{ item().commentCount }} {{ item().commentCount === 1 ? 'comment' : 'comments' }}
+          </a>
           @if (saved() !== null) {
-            ·
             <button class="link-button" type="button" data-testid="save-button" [attr.aria-pressed]="saved()"
                     [attr.aria-label]="(saved() ? 'Unsave ' : 'Save ') + item().title" (click)="saveToggled.emit()">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5.5 3.5h9v13L10 13l-4.5 3.5z" [attr.fill]="saved() ? 'currentColor' : 'none'" /></svg>
               {{ saved() ? 'Saved ✓' : 'Save' }}
             </button>
           }
@@ -41,7 +48,7 @@ import { TimeAgo } from './time-ago';
             <app-item-menu label="post" [canDelete]="mine()" [canReport]="!mine()" [canRemove]="moderator()"
               (deleteRequested)="deleteRequested.emit()" (reportRequested)="reportRequested.emit()" (removeRequested)="removeRequested.emit()" />
           }
-        </p>
+        </div>
       </div>
     </li>
   `,

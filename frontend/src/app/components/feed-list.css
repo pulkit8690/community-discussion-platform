@@ -1,11 +1,11 @@
 :host { display: block; }
-.feed { list-style: none; margin: var(--space-4) 0 0; padding: 0; border-top: 1px solid var(--line); }
-.empty { margin-top: var(--space-5); padding: var(--space-4) var(--space-5); border: 1px dashed var(--muted); border-radius: var(--radius); }
+.feed { list-style: none; margin: var(--space-4) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.empty { margin-top: var(--space-4); padding: var(--space-5); border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); background: var(--surface); }
 .feed-status { text-align: center; margin: var(--space-4) 0; }
 .sentinel { height: 1px; }
-.skeleton-card { display: grid; grid-template-columns: 3rem 1fr; column-gap: var(--space-3); padding: var(--space-4) 0; border-bottom: 1px solid var(--line); list-style: none; }
-.skeleton { background: linear-gradient(90deg, var(--line), var(--surface), var(--line)); background-size: 200% 100%; border-radius: var(--radius); animation: shimmer 1.4s linear infinite; }
-.skeleton--score { width: 2rem; height: 1.4rem; margin-inline: auto; }
+.skeleton-card { display: grid; grid-template-columns: 3rem 1fr; column-gap: var(--space-4); padding: var(--space-4); list-style: none; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); }
+.skeleton { background: linear-gradient(90deg, var(--slate-100), var(--surface), var(--slate-100)); background-size: 200% 100%; border-radius: var(--radius); animation: shimmer 1.4s linear infinite; }
+.skeleton--score { width: 3rem; height: 3.5rem; }
 .skeleton--title { width: 60%; height: 1.2rem; margin-bottom: var(--space-2); }
 .skeleton--text { width: 90%; height: 0.9rem; }
 @keyframes shimmer { to { background-position: -200% 0; } }
