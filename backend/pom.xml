@@ -110,6 +110,13 @@
             <artifactId>spring-ai-transformers</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- AI Answer: the OpenAI-compatible chat client, pointed at Groq. The plain module on purpose, NOT the starter: the
+             starter's auto-configuration would also want an embedding model, a key at startup, and so on. The ChatModel is
+             built by hand in AnswerLlmConfig, and only when answer.enabled=true. -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-openai</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.qdrant</groupId>
             <artifactId>client</artifactId>
