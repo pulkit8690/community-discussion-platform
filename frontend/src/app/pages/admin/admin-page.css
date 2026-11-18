@@ -14,7 +14,7 @@
 .danger h2 { font-size: var(--text-md); color: var(--danger); }
 
 /* tab content (rendered by child components, hence ng-deep) */
-:host ::ng-deep .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
+:host ::ng-deep .table-wrap { position: relative; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
 :host ::ng-deep .table { width: 100%; border-collapse: collapse; }
 :host ::ng-deep .table th, :host ::ng-deep .table td { text-align: left; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
 :host ::ng-deep .table thead th { background: var(--surface-low); color: var(--muted); font-size: var(--text-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }

@@ -153,5 +153,51 @@ if (wanted('admin')) {
     await shot(p, '11-admin-members-roles-and-danger', true);
   });
 }
+if (wanted('saved')) {
+  await as(S.owner, { width: 1280, height: 800 }, async (p) => {
+    await p.goto(`${BASE}/saved`);
+    await p.waitForSelector('[data-testid=saved-list]');
+    await settle(p);
+    await shot(p, '12-saved');
+    await p.goto(`${BASE}/u/${S.owner.name}`);
+    await p.waitForSelector('[data-testid=total-karma]');
+    await settle(p);
+    await shot(p, '13-profile');
+    await p.goto(`${BASE}/communities`);
+    await p.waitForSelector('.community-list');
+    await settle(p);
+    await shot(p, '14-communities');
+    await p.goto(`${BASE}/create-community`);
+    await settle(p);
+    await shot(p, '15-create-community');
+  });
+  await as(null, { width: 1280, height: 700 }, async (p) => {
+    await p.goto(`${BASE}/login`);
+    await settle(p);
+    await shot(p, '16-login');
+  });
+}
+if (wanted('overflow-400')) {
+  // no page may scroll sideways at 400px
+  await as(S.owner, { width: 400, height: 800 }, async (p) => {
+    const pages = ['/', '/popular', '/communities', '/saved', `/u/${S.owner.name}`, `/c/${S.pub}`, `/c/${S.pub}/admin`, `/c/${S.priv}/admin`, `/posts/${S.ids[0]}`, `/c/${S.locked}`, '/create-community', `/search?q=react`];
+    for (const path of pages) {
+      await p.goto(`${BASE}${path}`);
+      await settle(p);
+      const over = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      console.log(over > 0 ? `OVERFLOW ${over}px` : 'ok          ', path);
+    }
+    await p.goto(`${BASE}/c/${S.pub}`);
+    await settle(p);
+    await shot(p, '17-community-400', true);
+    await p.goto(`${BASE}/posts/${S.ids[0]}`);
+    await settle(p);
+    await shot(p, '18-thread-400', true);
+    await p.goto(`${BASE}/c/${S.priv}/admin`);
+    await p.click('#tab-requests');
+    await settle(p);
+    await shot(p, '19-admin-400', true);
+  });
+}
 await browser.close();
 console.log('done ->', OUT);
