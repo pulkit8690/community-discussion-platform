@@ -94,12 +94,16 @@ cd backend
 
 ```bat
 docker compose --profile core up -d --wait
-set JWT_SECRET=local-dev-secret-change-me-0123456789abcdef
+REM generate your own secret (at least 32 bytes): PowerShell prints one, paste it below
+REM   powershell -Command "[Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random -Maximum 256 }) -as [byte[]])"
+set JWT_SECRET=<paste the generated value here>
 cd backend
 .\mvnw.cmd spring-boot:run
 ```
 
-(That cmd value is a local-dev example; use your own string of at least 32 bytes for anything shared.)
+**Generate your own secrets.** `JWT_SECRET` must be at least 32 bytes and `ADMIN_KEY` should be a long random string. On Linux, macOS or Git Bash:
+`export JWT_SECRET="$(openssl rand -base64 48)"` and `export ADMIN_KEY="$(openssl rand -hex 24)"`. Never reuse a value from a document or
+an example, and never commit them.
 
 When the log says `Started DiscussionApplication`, the API is up (`curl http://localhost:8080/actuator/health`).
 To stop: Ctrl+C in the API terminal, then `docker compose --profile core down` (add `-v` to also delete the database).
