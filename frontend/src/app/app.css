@@ -224,3 +224,71 @@
     display: block;
   }
 }
+
+/* Phones: one header row. Create post becomes an icon, the user chip an avatar; the search field only drops to a second row. */
+.btn__icon {
+  display: none;
+  flex: none;
+}
+
+.user-menu__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 600px) {
+  .site-header__inner {
+    gap: var(--space-2);
+  }
+
+  .brand {
+    margin-right: auto;
+  }
+
+  .brand__name {
+    font-size: var(--text-sm);
+  }
+
+  .site-nav {
+    flex-wrap: nowrap;
+    gap: var(--space-2);
+    order: 2;
+  }
+
+  .header-search {
+    order: 3;
+    flex: 1 1 100%;
+  }
+
+  .site-nav .btn .btn__label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .site-nav .btn .btn__icon {
+    display: block;
+  }
+
+  .site-nav .btn {
+    padding: 0.5rem;
+  }
+
+  .user-menu summary {
+    padding: 0.125rem;
+  }
+
+  .user-menu__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

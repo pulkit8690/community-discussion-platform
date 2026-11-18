@@ -24,7 +24,7 @@ import { MyCommunities } from '../core/my-communities';
           @for (c of mine.mine(); track c.id) {
             <li>
               <a [routerLink]="['/c', c.slug]" routerLinkActive="is-active" (click)="navigated.emit()">
-                <span class="side__name">c/{{ c.slug }}</span>
+                <span class="side__name" [attr.title]="'c/' + c.slug">c/{{ c.slug }}</span>
                 @if (c.visibility === 'PRIVATE') {
                   <span class="badge badge--private" title="Private community">private</span>
                 }

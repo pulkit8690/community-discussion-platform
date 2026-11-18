@@ -14,13 +14,16 @@
       </svg>
       <span class="brand__name">Threadly</span>
     </a>
-    <app-search-box />
+    <app-search-box class="header-search" />
     <nav class="site-nav" aria-label="Account">
-      <a class="btn btn--small" [routerLink]="createPostLink()" [fragment]="createPostFragment()" data-testid="create-post">Create post</a>
+      <a class="btn btn--small" [routerLink]="createPostLink()" [fragment]="createPostFragment()" aria-label="Create post" data-testid="create-post">
+        <svg class="btn__icon" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M10 4v12M4 10h12" /></svg>
+        <span class="btn__label">Create post</span>
+      </a>
       @if (auth.isLoggedIn()) {
         <details class="user-menu" #menu>
           <summary data-testid="signed-in-as" [attr.data-initial]="initial()">
-            @if (auth.user(); as me) {u/{{ me.username }}} @else {Signed in}
+            <span class="user-menu__name">@if (auth.user(); as me) {u/{{ me.username }}} @else {Signed in}</span>
           </summary>
           <div class="user-menu__panel">
             @if (auth.user(); as me) {
