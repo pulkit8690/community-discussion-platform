@@ -38,7 +38,7 @@ export type AdminTab = 'members' | 'requests' | 'reports';
         <p><a [routerLink]="['/c', slug()]">Back to the community</a></p>
       } @else {
         <div class="tabs" role="tablist" aria-label="Management sections">
-          <button role="tab" type="button" id="tab-members" [attr.aria-selected]="tab() === 'members'" aria-controls="panel" (click)="tab.set('members')">Members</button>
+          <button role="tab" type="button" id="tab-members" [attr.aria-selected]="tab() === 'members'" aria-controls="panel" (click)="tab.set('members')">Members@if (c.memberCount !== null) { <span class="tab__count">{{ c.memberCount }}</span> }</button>
           @if (c.visibility === 'PRIVATE') {
             <button role="tab" type="button" id="tab-requests" [attr.aria-selected]="tab() === 'requests'" aria-controls="panel" (click)="tab.set('requests')">Join requests</button>
           }

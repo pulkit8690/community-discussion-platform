@@ -23,7 +23,7 @@ import { describeError } from '../../core/problem';
         <ul class="rows" data-testid="join-requests">
           @for (r of requests.value(); track r.username) {
             <li class="rows__item">
-              <span>u/{{ r.username }} <span class="muted">asked <app-time-ago [iso]="r.requestedAt" /></span></span>
+              <span class="rows__who"><span class="avatar" aria-hidden="true">{{ r.username.charAt(0).toUpperCase() }}</span><span>u/{{ r.username }} <span class="muted">asked <app-time-ago [iso]="r.requestedAt" /></span></span></span>
               <span class="rows__actions">
                 <button class="btn btn--small" type="button" [disabled]="busy()" (click)="decide(r.username, 'APPROVE')" [attr.aria-label]="'Approve ' + r.username">Approve</button>
                 <button class="btn btn--quiet btn--small" type="button" [disabled]="busy()" (click)="decide(r.username, 'REJECT')" [attr.aria-label]="'Reject ' + r.username">Reject</button>

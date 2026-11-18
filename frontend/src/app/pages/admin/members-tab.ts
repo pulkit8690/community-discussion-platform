@@ -20,6 +20,7 @@ import { describeError } from '../../core/problem';
       <div class="alert" role="alert"><p>{{ describe(e) }}</p></div>
       <button class="btn btn--quiet" type="button" (click)="members.reload()">Try again</button>
     } @else if (members.hasValue()) {
+      <div class="table-wrap">
       <table class="table" data-testid="members-table">
         <caption class="visually-hidden">Members of this community</caption>
         <thead>
@@ -28,7 +29,7 @@ import { describeError } from '../../core/problem';
         <tbody>
           @for (m of members.value(); track m.username) {
             <tr>
-              <th scope="row">u/{{ m.username }}</th>
+              <th scope="row"><span class="avatar" aria-hidden="true">{{ m.username.charAt(0).toUpperCase() }}</span>u/{{ m.username }}</th>
               <td>
                 @if (isOwner() && m.role !== 'OWNER') {
                   <select [attr.aria-label]="'Role of ' + m.username" [value]="m.role" (change)="setRole(m, $any($event.target).value)">
@@ -36,7 +37,7 @@ import { describeError } from '../../core/problem';
                     <option value="ADMIN">Admin</option>
                   </select>
                 } @else {
-                  {{ label(m.role) }}
+                  <span class="pill" [class.pill--admin]="m.role !== 'MEMBER'">{{ label(m.role) }}</span>
                 }
               </td>
               <td><app-time-ago [iso]="m.since" /></td>
@@ -49,6 +50,7 @@ import { describeError } from '../../core/problem';
           }
         </tbody>
       </table>
+      </div>
     } @else {
       <p class="muted" role="status">Loading members…</p>
     }

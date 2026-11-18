@@ -135,5 +135,23 @@ if (wanted('thread')) {
     await shot(p, '08-thread-removed-post');
   });
 }
+if (wanted('admin')) {
+  await as(S.owner, { width: 1280, height: 800 }, async (p) => {
+    await p.goto(`${BASE}/c/${S.priv}/admin`);
+    await p.waitForSelector('#tab-requests');
+    await p.click('#tab-requests');
+    await p.waitForSelector('[data-testid=join-requests]');
+    await settle(p);
+    await shot(p, '09-admin-join-requests');
+    await p.click('#tab-members');
+    await p.waitForSelector('[data-testid=members-table]');
+    await settle(p);
+    await shot(p, '10-admin-members');
+    await p.goto(`${BASE}/c/${S.pub}/admin`);
+    await p.waitForSelector('#tab-members');
+    await settle(p);
+    await shot(p, '11-admin-members-roles-and-danger', true);
+  });
+}
 await browser.close();
 console.log('done ->', OUT);

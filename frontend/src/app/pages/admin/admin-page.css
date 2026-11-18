@@ -1,12 +1,31 @@
-.tabs { display: flex; gap: var(--space-1); border-bottom: 1px solid var(--line); margin-bottom: var(--space-4); }
-.tabs button { padding: 0.5rem var(--space-4); background: none; border: 0; border-bottom: 3px solid transparent; font: inherit; color: var(--muted); cursor: pointer; }
-.tabs button[aria-selected='true'] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
-.danger { margin-top: var(--space-6); padding: var(--space-4); border: 1px solid var(--danger); border-radius: var(--radius); background: var(--danger-bg); }
-.danger h2 { font-size: 1.1rem; color: var(--danger); }
+.crumbs { margin: 0 0 var(--space-3); color: var(--muted); font-size: var(--text-small); }
+.crumbs a { font-weight: 500; text-decoration: none; }
+.crumbs a:hover { text-decoration: underline; }
+
+/* segmented tabs */
+.tabs { display: inline-flex; flex-wrap: wrap; gap: var(--space-1); max-width: 100%; margin-bottom: var(--space-4); padding: var(--space-1); background: var(--surface-low); border-radius: var(--radius-lg); }
+.tabs button { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0.45rem var(--space-4); border: 0; border-radius: var(--radius); background: none; font: inherit; font-weight: 500; color: var(--on-surface-variant); cursor: pointer; transition: background-color 150ms ease-in-out, color 150ms ease-in-out; }
+.tabs button:hover { color: var(--primary); }
+.tabs button[aria-selected='true'] { background: var(--surface); color: var(--primary-strong); font-weight: 600; box-shadow: var(--shadow-1); }
+.tab__count { padding: 0 6px; border-radius: var(--radius-pill); background: var(--primary-wash); color: var(--badge-admin-ink); font-size: var(--text-label-sm); font-weight: 600; line-height: 1.4; }
+
+/* danger zone */
+.danger { margin-top: var(--space-6); padding: var(--space-5); border: 1px solid var(--badge-removed-line); border-radius: var(--radius-lg); background: #fff5f5; }
+.danger h2 { font-size: var(--text-md); color: var(--danger); }
+
+/* tab content (rendered by child components, hence ng-deep) */
+:host ::ng-deep .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
 :host ::ng-deep .table { width: 100%; border-collapse: collapse; }
-:host ::ng-deep .table th, :host ::ng-deep .table td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
-:host ::ng-deep .rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
-:host ::ng-deep .rows__item { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+:host ::ng-deep .table th, :host ::ng-deep .table td { text-align: left; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+:host ::ng-deep .table thead th { background: var(--surface-low); color: var(--muted); font-size: var(--text-label); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+:host ::ng-deep .table tbody th { font-weight: 600; white-space: nowrap; }
+:host ::ng-deep .table tbody tr:last-child th, :host ::ng-deep .table tbody tr:last-child td { border-bottom: 0; }
+:host ::ng-deep .table select { padding: 0.3rem 0.6rem; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); font: inherit; }
+:host ::ng-deep .avatar { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; margin-right: var(--space-2); border-radius: 50%; background: var(--primary-wash); color: var(--primary-strong); font-size: var(--text-label); font-weight: 700; vertical-align: middle; }
+:host ::ng-deep .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+:host ::ng-deep .rows__item { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; padding: var(--space-3) var(--space-4); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-1); }
+:host ::ng-deep .rows__who { display: inline-flex; align-items: center; gap: var(--space-3); min-width: 0; }
+:host ::ng-deep .rows__who .avatar { margin-right: 0; width: 2.25rem; height: 2.25rem; }
 :host ::ng-deep .rows__actions { display: inline-flex; gap: var(--space-2); flex-shrink: 0; }
 :host ::ng-deep .rows__line, :host ::ng-deep .rows__excerpt { margin: 0 0 var(--space-1); overflow-wrap: anywhere; }
-:host ::ng-deep .empty { margin-top: var(--space-4); padding: var(--space-4); border: 1px dashed var(--muted); border-radius: var(--radius); }
+:host ::ng-deep .empty { margin-top: var(--space-4); padding: var(--space-5); border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); background: var(--surface); }
