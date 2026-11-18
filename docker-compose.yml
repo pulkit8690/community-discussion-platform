@@ -129,12 +129,14 @@ services:
       ADMIN_KEY: ${ADMIN_KEY:-}
       SEARCH_RELATIVE_CUT: ${SEARCH_RELATIVE_CUT:-0.6}
       # AI Answer (search summary from public posts, written by a Groq-hosted model). OFF unless ANSWER_ENABLED=true.
-      # The values come from your shell or your own .env; GROQ_API_KEY deliberately has NO default and is never written here.
+      # With only GROQ_API_KEY and ANSWER_ENABLED=true set (shell or your own .env) it works: the model and reasoning effort
+      # below are non-secret defaults. GROQ_API_KEY deliberately has NO default and is never written here.
       # With the flag off, or no key, the API starts normally and the search page simply has no summary card.
       ANSWER_ENABLED: ${ANSWER_ENABLED:-false}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
-      GROQ_MODEL: ${GROQ_MODEL:-}
-      GROQ_REASONING_EFFORT: ${GROQ_REASONING_EFFORT:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
+      # No colon on purpose: unset means "low", but an explicitly empty GROQ_REASONING_EFFORT= turns it off (for models that do not take it).
+      GROQ_REASONING_EFFORT: ${GROQ_REASONING_EFFORT-low}
       GROQ_BASE_URL: ${GROQ_BASE_URL:-https://api.groq.com/openai}
       GROQ_TIMEOUT: ${GROQ_TIMEOUT:-8s}
       # Behind the web (nginx) container every request arrives from the proxy, so the rate limit keys on X-Forwarded-For,

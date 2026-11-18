@@ -7,7 +7,9 @@ import { check, step, newUser, shot, BASE, API } from '../lib.mjs';
 
 export const name = 'answer';
 
-const q = 'how do I cache a feed';
+// A query with many real hits (the stub's sources are real posts, so the links open real threads). Not 'how do I cache a feed':
+// since the demo posts exist it returns a single hit, which cannot give two sources.
+const q = 'my sql query takes forever';
 const ANSWER_URL = '**/api/search/answer?*';
 
 /** Real posts from the real search, so the stubbed sources link to threads that exist. */
@@ -27,7 +29,7 @@ export async function run(browser) {
   check(sources.length === 2, 'the real search gave two posts to cite');
   const answered = {
     status: 'ANSWERED',
-    answer: `Cache the rendered page with a short TTL and accept a little staleness [1]. Invalidate it on write when freshness matters [2][1]. Not a source [9].`,
+    answer: `Add a composite index so the planner can use a range scan instead of a full scan [1]. Read the execution plan to confirm it [2][1]. Not a source [9].`,
     sources, cached: false, model: 'stubbed-model',
   };
 
@@ -48,7 +50,7 @@ export async function run(browser) {
   check((await page.locator('[data-testid=answer-badge]').innerText()).trim() === 'AI', 'the card has the small AI badge');
   check((await page.locator('[data-testid=answer-skeleton]').count()) === 0, 'the skeleton is gone');
   const text = await page.locator('[data-testid=answer-text]').innerText();
-  check(text.includes('short TTL') && text.includes('Not a source [9].'), 'the answer text is shown, an unknown [9] stays plain text');
+  check(text.includes('composite index') && text.includes('Not a source [9].'), 'the answer text is shown, an unknown [9] stays plain text');
   check((await page.locator('[data-testid=answer-cite]').count()) === 3, 'the [1] [2] [1] markers are links');
   check((await page.locator('[data-testid=answer-source]').count()) === 2, 'two sources are listed');
   const first = page.locator('[data-testid=answer-source]').first();
@@ -72,7 +74,7 @@ export async function run(browser) {
   await page.route(ANSWER_URL, async (route) => { typed++; await route.fulfill(json(answered)); });
   await page.goto(`${BASE}/`);
   const box = page.locator('input[type=search]');
-  await box.pressSequentially('how do I cache a feed', { delay: 30 });
+  await box.pressSequentially(q, { delay: 30 });
   await page.waitForTimeout(500);
   check(typed === 0, 'no summary request while typing');
   await box.press('Enter');

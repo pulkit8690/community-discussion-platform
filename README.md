@@ -123,7 +123,7 @@ Open <http://localhost:8081>. Windows cmd: `set JWT_SECRET=<32+ characters>` ins
 about 6 minutes on a normal connection (measured again for the final proof: **5 min 51 s** with no cache, earlier 401 s on a clean clone: Maven dependencies, the Angular build, the 90 MB model with its SHA-256 check); the stack then becomes healthy in about
 80 seconds. **If port 3306 is taken** (a local MySQL is the usual cause), `export DB_PORT=3307` first (same shell, see "If port 3306 is taken"). Stop with `docker compose --profile full down` (add `-v` to forget the data).
 
-Then try: search **how do I cache a feed** (a post that never uses those words comes up), stop Qdrant with
+Then try: search **best pizza dough** (the sourdough post that comes up never mentions pizza), stop Qdrant with
 `docker pause <project>-qdrant-1` and search again (the badge turns to *keyword fallback*), and see
 [docs/demo-script.md](docs/demo-script.md) for the 60-second walkthrough and `scripts/demo.sh` for the API one.
 
@@ -322,8 +322,8 @@ score, and a new post appears in the feed at once because creating a post evicts
 | `BASE_URL` | no | `http://localhost:8080` | used by `scripts/demo.sh` only |
 | `ANSWER_ENABLED` | no | `false` | turns the AI Answer feature on. Off = the endpoint answers `DISABLED` and the search page shows no summary card |
 | `GROQ_API_KEY` | only for AI Answer | none | your Groq key. **Never has a default and is never committed**: put it in your own `.env` (gitignored) and export it in the shell that runs the API |
-| `GROQ_MODEL` | only for AI Answer | none | the Groq model id (no guessed default; see [AI Answer](#ai-answer) for the one this project uses) |
-| `GROQ_REASONING_EFFORT` | no | blank (not sent) | `low` for reasoning models such as `openai/gpt-oss-20b`, so hidden reasoning tokens do not eat the 600-token cap |
+| `GROQ_MODEL` | no | `openai/gpt-oss-20b` | the Groq model id (a non-secret default; see [AI Answer](#ai-answer) for why this one) |
+| `GROQ_REASONING_EFFORT` | no | `low` | for reasoning models such as `openai/gpt-oss-20b`, so hidden reasoning tokens do not eat the 600-token cap. Set it to an empty value (`GROQ_REASONING_EFFORT=`) to stop sending it, for a model that does not take it |
 | `GROQ_BASE_URL` | no | `https://api.groq.com/openai` | the OpenAI-compatible endpoint (`/v1` is added once by the client) |
 | `GROQ_TIMEOUT` | no | `8s` | hard time limit for one model call (also the HTTP read timeout) |
 | `ANSWER_TRUST_FORWARDED_FOR`, `ANSWER_TRUSTED_PROXIES` | no | `false`, empty | rate-limit key behind a reverse proxy, see [AI Answer](#ai-answer). The compose `api` service turns it on for the compose network |
@@ -549,7 +549,13 @@ cut would keep:
 **Chosen: `search.relative-cut = 0.6`.** The expected post is in the results for all 15 queries that have one: 12 are rank 1, two
 are rank 2 (0.72 and 0.98 of the best), and the paraphrase fixture **how do I cache a feed** is rank 3 at 0.664 of the best
 (its post, *Stale pages and TTLs*, never uses the words "cache" or "feed"). A cut of 0.7 would drop that one; 0.65 would keep it by a margin of 0.014;
-0.5 returns 10 results for the vaguest queries. At 0.6 a query returns 3.2 results on average. **A nonsense query still returns vector hits** (3 here, top similarity
+0.5 returns 10 results for the vaguest queries.
+
+*Measured on the 88 original seed posts.* `scripts/seed.sh` now also adds five demo posts for the AI Answer questions. One of them, *How long should I
+cache a feed page? Start with 45 seconds*, answers "how do I cache a feed" directly (similarity 0.66 on the seeded stack), so on a stack that has it that
+query's top hit is the demo post and *Stale pages and TTLs* falls below the cut: the first row of `scripts/search-eval.tsv` therefore expects the demo post now, and
+the paraphrase shown in the quick start, the demo script and the e2e `search` flow moved to **best pizza dough** (its answer, the sourdough post, shares no word with it).
+The table above was measured before they were added (it uses the first 88 entries of `scripts/seed-data.json`; the last five are the demo posts). At 0.6 a query returns 3.2 results on average. **A nonsense query still returns vector hits** (3 here, top similarity
 0.227): the best hit always survives and no absolute floor separates good from bad (the correct top hits range from 0.253 to 0.766).
 It is honest to say the cut trims the tail; it cannot say the best answer is irrelevant.
 
@@ -615,12 +621,30 @@ private ranges of the compose network.
 ### Getting a Groq key and running it
 
 1. Create a free key at <https://console.groq.com/keys>.
-2. Put it in your own `.env` (gitignored, never commit it): `GROQ_API_KEY=...`, `GROQ_MODEL=<model id>`, `ANSWER_ENABLED=true`.
-3. Compose passes `ANSWER_ENABLED`, `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_BASE_URL` and `GROQ_TIMEOUT` from `.env` / your shell into the
-   `api` container (no default for the key): `docker compose --profile full up -d --wait`. From source, `export` the same variables in
-   the shell that runs the API (Spring Boot does not read `.env`).
+2. Put **only two lines** in your own `.env` (gitignored, never commit it): `GROQ_API_KEY=...` and `ANSWER_ENABLED=true`. The model
+   (`openai/gpt-oss-20b`) and the reasoning effort (`low`) are non-secret defaults; the key has no default anywhere.
+3. Compose passes `ANSWER_ENABLED`, `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_REASONING_EFFORT`, `GROQ_BASE_URL` and `GROQ_TIMEOUT` from `.env` /
+   your shell into the `api` container: `docker compose --profile full up -d --wait`. From source, `export` the same variables in the
+   shell that runs the API (Spring Boot does not read `.env`).
 
 **Model used: `openai/gpt-oss-20b` with `GROQ_REASONING_EFFORT=low`** (11 models were on Groq's live list on 2026-11-18; the chat-capable ones were `gpt-oss-20b`, `gpt-oss-120b`, `qwen/qwen3.8-27b` and `allam-2-7b`; this is the small, fast one). It is a reasoning model, so hidden reasoning tokens count against the 600-token cap: on a sample prompt `low` used about 150 completion tokens and the default 280 to 350. Cold answers took 0.6 to 1.8 s (details in `docs/FINAL-PROOF.md` section 8.4). Any other OpenAI-compatible chat model works through `GROQ_MODEL`; leave `GROQ_REASONING_EFFORT` blank for models that do not take it.
+
+### Try it: five demo questions
+
+`scripts/seed.sh` adds five public posts written to answer these (plus the ~88 older seed posts), all through the normal API, so they
+are embedded and indexed like any other. With the feature on (see above), type each question exactly as written into the search box:
+
+| # | Question | The post that answers it (community) |
+|---|---|---|
+| 1 | `How long should I cache a feed?` | How long should I cache a feed page? Start with 45 seconds (`c/databases`) |
+| 2 | `Should I use hot or top sorting?` | Hot or top? How to choose a feed sort (`c/spring-boot`) |
+| 3 | `How do private communities and join approval work?` | How private communities and join approval work (`c/java`) |
+| 4 | `How does semantic search work?` | How semantic search works here: meaning first, keywords as the backup (`c/ai-search`) |
+| 5 | `What does the AI summary send to the model?` | How the AI summary on the search page is built, and what it sends (`c/ai-search`) |
+
+Each should show a Summary card whose sources include that post. The model is not deterministic, so wording differs between runs, and now and
+then a question gets the small "no summary yet" note instead (see the limits below); the checked results of one run are in
+`docs/FINAL-PROOF.md` section 8.6. Remember each answer is cached for ten minutes and each IP gets ten requests a minute.
 
 ### Known limits
 
@@ -629,7 +653,10 @@ private ranges of the compose network.
 - The summary and the result list come from the same retrieval but are separate requests, so they can briefly disagree.
 - A cached answer can lag a brand-new post by up to the TTL (10 minutes). A removed or newly private post is caught on every hit.
 - Answers are in English whatever the language of the question; Groq's free tier has its own rate limits.
-- The model can still paraphrase wrongly: that is why the card says "AI-generated, check the sources" and every claim links to its post.
+- **Faithfulness.** The model can add small details the posts do not state, or tilt a claim. In the demo run one answer said `top` ranks posts "regardless of age" while its source says "inside a time window", and a rank formula was shortened to "score divided by age". Every claim carries a clickable citation and the card says "AI-generated, check the sources" for exactly this reason; the citations are checked to point at posts that were really sent, but not that the sentence next to them is faithful.
+- **Cautious refusal.** When the posts do not clearly answer, the model says so and the card shows a "no summary yet" note instead of guessing: on an off-topic question and on a gibberish query it replied `NO_ANSWER` in 16 of 16 samples. The same caution means a borderline question (one where no post states the specific figure asked about) is often declined too.
+- **A forgotten citation discards a good answer.** If the model answers correctly but leaves out every `[n]` marker, the answer counts as ungrounded and becomes `NO_ANSWER`, and that result is cached for ten minutes (it happened in 3 of 18 samples of one question). A single retry on an uncited reply would fix it; it is not built.
+- **Groq's own rate limit.** The free tier can answer `429` when the model is hit hard (it happened during testing); the app then returns `UNAVAILABLE` for that call, the card is absent, and nothing is cached.
 
 ## The hot feed
 

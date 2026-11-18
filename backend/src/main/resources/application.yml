@@ -86,8 +86,8 @@ answer:
   llm:
     api-key: ${GROQ_API_KEY:}
     base-url: ${GROQ_BASE_URL:https://api.groq.com/openai}
-    model: ${GROQ_MODEL:}
-    reasoning-effort: ${GROQ_REASONING_EFFORT:}
+    model: ${GROQ_MODEL:openai/gpt-oss-20b}
+    reasoning-effort: ${GROQ_REASONING_EFFORT:low}
 
 app:
   admin:
