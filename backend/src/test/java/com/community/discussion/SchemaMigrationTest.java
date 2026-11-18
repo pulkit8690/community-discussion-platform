@@ -34,14 +34,14 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
     // ---- migrations -------------------------------------------------------------------------
 
     @Test
-    void nineMigrationsAreAppliedInOrder() {
+    void tenMigrationsAreAppliedInOrder() {
         MigrationInfo[] applied = flyway.info().applied();
-        assertThat(applied).hasSize(9);
+        assertThat(applied).hasSize(10);
         assertThat(Arrays.stream(applied).map(m -> m.getVersion().getVersion()))
-                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
         assertThat(Arrays.stream(applied).map(MigrationInfo::getDescription))
                 .containsExactly("users", "communities", "seed communities", "posts", "comments", "votes", "outbox",
-                        "usernames soft delete community owner", "community visibility members");
+                        "usernames soft delete community owner", "community visibility members", "edit remove report save hide");
         assertThat(Arrays.stream(applied).allMatch(m -> m.getState().isApplied())).isTrue();
         assertThat(flyway.info().pending()).isEmpty();
     }
@@ -53,7 +53,7 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
                         WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name""")
                 .query(String.class).list();
         assertThat(tables).containsExactly(
-                "comments", "communities", "community_members", "flyway_schema_history", "outbox", "posts", "users", "votes");
+                "comments", "communities", "community_members", "flyway_schema_history", "hidden_posts", "outbox", "posts", "reports", "saved_items", "users", "votes");
     }
 
     @Test
@@ -88,6 +88,18 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
         assertThat(jdbc.sql("SELECT visibility FROM communities WHERE slug = 'java'").query(String.class).single()).isEqualTo("PUBLIC");
         assertThat(jdbc.sql("SELECT COLUMN_DEFAULT FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'communities' AND column_name = 'visibility'")
                 .query(String.class).single()).isEqualTo("PUBLIC");
+    }
+
+    @Test
+    void reportsSavedAndHiddenIndexes() {
+        assertThat(indexes("reports")).containsExactlyInAnyOrder(
+                "PRIMARY unique BTREE (id)",
+                "uq_reports_reporter_target unique BTREE (reporter_id,target_type,target_id)",
+                "idx_reports_community_status non-unique BTREE (community_id,status,id)");
+        assertThat(indexes("saved_items")).containsExactlyInAnyOrder(
+                "PRIMARY unique BTREE (user_id,target_type,target_id)",
+                "idx_saved_user_created non-unique BTREE (user_id,created_at)");
+        assertThat(indexes("hidden_posts")).containsExactlyInAnyOrder("PRIMARY unique BTREE (user_id,post_id)");
     }
 
     @Test

@@ -9,6 +9,8 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import com.community.discussion.common.EditBodyRequest;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -38,6 +40,13 @@ public class CommentController {
                                  @Valid @RequestBody CreateCommentRequest request) {
         long userId = CurrentUser.id(jwt);
         return CommentResponse.from(comments.addReply(commentId, userId, request.body()), users.usernameOf(userId));
+    }
+
+    /** Edit the text of your own comment or reply. Returns it with {@code editedAt}. */
+    @PutMapping("/api/comments/{commentId}")
+    public CommentResponse edit(@PathVariable long commentId, @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody EditBodyRequest request) {
+        long userId = CurrentUser.id(jwt);
+        return comments.edit(commentId, userId, request.body(), users.usernameOf(userId));
     }
 
     /** Author only. 204 whether the comment was just deleted or already was; 403 for someone else's; 404 if unknown. */

@@ -216,6 +216,51 @@ expect_status "the removed member is locked out again" 403
 call DELETE "/api/communities/$PRIV_SLUG" "$TOKEN"
 expect_status "the owner deletes the community" 204
 
+step "16. Edit, report, moderator removal, save and post-states"
+MOD_SLUG="demo_mod_$RANDOM$RANDOM"
+call POST /api/communities "$TOKEN" "$(jq -nc --arg s "$MOD_SLUG" '{slug:$s,name:"Moderated demo"}')"
+expect_status "create a public community (the caller is its owner)" 201
+call POST "/api/communities/$MOD_SLUG/posts" "$TOKEN2" '{"title":"Edit me","body":"first version"}'
+expect_status "the second user posts there (public: no join needed)" 201
+EDIT_POST_ID="$(jq -r .id <<<"$BODY")"
+call PUT "/api/posts/$EDIT_POST_ID" "$TOKEN2" '{"body":"second version","title":"ignored"}'
+expect_status "the author edits the body" 200
+expect_eq "title is immutable" "$(jq -r .title <<<"$BODY")" "Edit me"
+expect_eq "body" "$(jq -r .body <<<"$BODY")" "second version"
+expect_eq "editedAt is set" "$(jq -r '.editedAt != null' <<<"$BODY")" "true"
+call PUT "/api/posts/$EDIT_POST_ID" "$TOKEN" '{"body":"hijack"}'
+expect_status "someone else cannot edit it" 403
+
+call POST "/api/posts/$EDIT_POST_ID/report" "$TOKEN" '{"reason":"SPAM","details":"demo report"}'
+expect_status "the owner reports it as a user" 200
+REPORT_ID="$(jq -r .id <<<"$BODY")"
+call POST "/api/posts/$EDIT_POST_ID/report" "$TOKEN2" '{"reason":"SPAM"}'
+expect_status "reporting your own post" 400
+call GET "/api/communities/$MOD_SLUG/reports" "$TOKEN2"
+expect_status "a non-moderator lists reports" 403
+call GET "/api/communities/$MOD_SLUG/reports" "$TOKEN"
+expect_status "the owner lists the open reports" 200
+expect_eq "one open report" "$(jq -r '.items | length' <<<"$BODY")" "1"
+call POST "/api/reports/$REPORT_ID/resolve" "$TOKEN" '{"action":"REMOVE"}'
+expect_status "the owner resolves it with REMOVE" 200
+expect_eq "report status" "$(jq -r .status <<<"$BODY")" "ACTIONED"
+call GET "/api/posts/$EDIT_POST_ID"
+expect_eq "the post is removed" "$(jq -r .post.removed <<<"$BODY")" "true"
+expect_eq "and its body is hidden" "$(jq -r .post.body <<<"$BODY")" "null"
+
+call POST "/api/communities/$MOD_SLUG/posts" "$TOKEN" '{"title":"Keep me","body":"worth saving"}'
+KEEP_ID="$(jq -r .id <<<"$BODY")"
+call PUT "/api/posts/$KEEP_ID/save" "$TOKEN2"
+expect_status "save a post" 204
+call GET "/api/me/post-states?ids=$KEEP_ID,$EDIT_POST_ID" "$TOKEN2"
+expect_status "post states" 200
+expect_eq "saved is true" "$(jq -r --arg id "$KEEP_ID" '.[$id].saved' <<<"$BODY")" "true"
+expect_eq "the removed post is not listed" "$(jq -r --arg id "$EDIT_POST_ID" 'has($id)' <<<"$BODY")" "false"
+call GET "/api/me/saved" "$TOKEN2"
+expect_eq "the saved list" "$(jq -r '.items[0].title' <<<"$BODY")" "Keep me"
+call DELETE "/api/communities/$MOD_SLUG" "$TOKEN"
+expect_status "clean up: the owner deletes the community" 204
+
 printf '\n'
 if [ "$FAILURES" -eq 0 ]; then
   echo "DEMO PASSED: every expectation held."

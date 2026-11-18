@@ -6,7 +6,7 @@ package com.community.discussion.post;
  * here, and the services that accept or change post and comment data go through {@code CommunityAccess}, which applies
  * the same rule in Java. A post is visible to a viewer when
  * <ul>
- *   <li>neither it nor its community has been deleted, and</li>
+ *   <li>neither it nor its community has been deleted, and the post was not removed by a moderator, and</li>
  *   <li>its community is PUBLIC, or the viewer is an ACTIVE member of it (a PENDING request is not a member).</li>
  * </ul>
  *
@@ -25,7 +25,7 @@ public final class PostVisibility {
 
     /** The full predicate for a post of alias {@code p}: not deleted, in a readable community. */
     public static String where() {
-        return "p.deleted_at IS NULL AND " + READABLE_COMMUNITY;
+        return "p.deleted_at IS NULL AND p.removed_at IS NULL AND " + READABLE_COMMUNITY;
     }
 
     /** The value to bind to {@code :viewer}. */

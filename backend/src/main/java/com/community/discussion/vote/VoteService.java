@@ -31,14 +31,14 @@ import org.springframework.transaction.annotation.Transactional;
 public class VoteService {
 
     private static final String POST_LOCK_SQL = """
-            SELECT p.deleted_at IS NOT NULL AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted,
+            SELECT (p.deleted_at IS NOT NULL OR p.removed_at IS NOT NULL) AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted,
                    c.id AS community_id, c.visibility
             FROM posts p JOIN communities c ON c.id = p.community_id
             WHERE p.id = :id FOR UPDATE OF p""";
 
     private static final String COMMENT_LOCK_SQL = """
-            SELECT cm.deleted_at IS NOT NULL AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted,
-                   p.deleted_at IS NOT NULL AS post_deleted, c.id AS community_id, c.visibility
+            SELECT (cm.deleted_at IS NOT NULL OR cm.removed_at IS NOT NULL) AS item_deleted, c.deleted_at IS NOT NULL AS community_deleted,
+                   (p.deleted_at IS NOT NULL OR p.removed_at IS NOT NULL) AS post_deleted, c.id AS community_id, c.visibility
             FROM comments cm JOIN posts p ON p.id = cm.post_id JOIN communities c ON c.id = p.community_id
             WHERE cm.id = :id FOR UPDATE OF cm""";
 
@@ -77,11 +77,11 @@ public class VoteService {
         }
         if (flags[2]) {
             // a live comment under a deleted post is closed too: the thread is read-only, so voting on it is a 409 like commenting
-            throw new ConflictException("Post deleted", "Comments on a deleted post cannot be voted on.");
+            throw new ConflictException("Post deleted", "Comments on a deleted or removed post cannot be voted on.");
         }
         if (flags[1]) {
             throw new ConflictException(type == TargetType.POST ? "Post deleted" : "Comment deleted",
-                    "A deleted " + (type == TargetType.POST ? "post" : "comment") + " cannot be voted on.");
+                    "A deleted or removed " + (type == TargetType.POST ? "post" : "comment") + " cannot be voted on.");
         }
 
         // 2. my existing vote, if any (locking read; no gap lock under READ_COMMITTED)

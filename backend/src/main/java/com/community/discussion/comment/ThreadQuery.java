@@ -36,7 +36,7 @@ public class ThreadQuery {
                 LIMIT :cap
             )
             SELECT c.id, c.post_id, c.parent_id, c.author_id, u.username AS author_name, c.body, c.score, c.created_at,
-                   c.deleted_at
+                   c.deleted_at, c.removed_at, c.edited_at
             FROM comments c
             LEFT JOIN users u ON u.id = c.author_id
             WHERE c.post_id = :postId
@@ -68,8 +68,13 @@ public class ThreadQuery {
         return rows.stream()
                 .filter(row -> row.parentId() == null)
                 .map(row -> new ThreadComment(row.id(), row.postId(), row.authorId(), row.authorName(), row.body(), row.score(),
-                        row.createdAt(), row.deleted(), null, repliesByParent.getOrDefault(row.id(), List.of())))
+                        row.createdAt(), row.deleted(), row.removed(), row.editedAt(), null, repliesByParent.getOrDefault(row.id(), List.of())))
                 .toList();
+    }
+
+    private static Instant editedAtOf(ResultSet rs) throws SQLException {
+        LocalDateTime edited = rs.getObject("edited_at", LocalDateTime.class);
+        return edited == null ? null : edited.toInstant(ZoneOffset.UTC);
     }
 
     private static CommentResponse map(ResultSet rs, int rowNum) throws SQLException {
@@ -80,6 +85,6 @@ public class ThreadQuery {
         // a deleted comment is masked here too: its text and author never leave this method
         return CommentResponse.of(rs.getLong("id"), rs.getLong("post_id"), parentId, rs.getLong("author_id"),
                 rs.getString("author_name"), rs.getString("body"), rs.getInt("score"), createdAt,
-                rs.getObject("deleted_at") != null);
+                rs.getObject("deleted_at") != null, rs.getObject("removed_at") != null, editedAtOf(rs));
     }
 }

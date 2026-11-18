@@ -51,6 +51,19 @@ public class OutboxWriter {
                 .update();
     }
 
+    /** The edited body must be re-embedded: the payload is the whole post again (title and the NEW body), same shape as post.created. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordPostUpdated(PostCreatedPayload payload, Instant at) {
+        jdbc.sql("""
+                        INSERT INTO outbox (aggregate_id, event_type, payload, created_at, published)
+                        VALUES (:aggregateId, :eventType, :payload, :createdAt, 0)""")
+                .param("aggregateId", payload.postId())
+                .param("eventType", POST_UPDATED)
+                .param("payload", json.writeValueAsString(payload))
+                .param("createdAt", LocalDateTime.ofInstant(at, ZoneOffset.UTC))
+                .update();
+    }
+
     /**
      * The index must forget a deleted post. The payload is just {postId}: the consumer deletes the point under the
      * deterministic id and needs nothing else. Same rule as post.created: call it inside the deleting transaction.

@@ -3,6 +3,8 @@ package com.community.discussion.feed;
 import com.community.discussion.community.CommunityDeleted;
 import com.community.discussion.post.PostCreated;
 import com.community.discussion.post.PostDeleted;
+import com.community.discussion.post.PostRemoved;
+import com.community.discussion.post.PostUpdated;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -32,6 +34,18 @@ class FeedCacheInvalidator {
     /** A deleted post must leave the cached page; a rolled-back delete never fires this. */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     void onPostDeleted(PostDeleted event) {
+        cache.evict(event.communityId());
+    }
+
+    /** An edited body is in the cached preview, so the page is evicted (a rolled-back edit never fires this). */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    void onPostUpdated(PostUpdated event) {
+        cache.evict(event.communityId());
+    }
+
+    /** A post removed by a moderator must leave the cached page. */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    void onPostRemoved(PostRemoved event) {
         cache.evict(event.communityId());
     }
 

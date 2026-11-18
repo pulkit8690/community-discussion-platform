@@ -35,12 +35,12 @@ public class FeedService {
     private static final String SQL = """
             SELECT p.id, p.title, p.body_preview, p.score, p.author_id, u.username AS author_name, p.community_id,
                    p.created_at,
-                   (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL) AS comment_count
+                   (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL AND c.removed_at IS NULL) AS comment_count
             FROM (
                 SELECT id, title, LEFT(body, 200) AS body_preview, score, author_id, community_id, created_at,
                        score / POW(GREATEST(TIMESTAMPDIFF(SECOND, created_at, :now), 0) / 3600.0 + 2, 1.5) AS hot
                 FROM posts
-                WHERE community_id = :cid AND created_at > :now - INTERVAL 7 DAY AND deleted_at IS NULL
+                WHERE community_id = :cid AND created_at > :now - INTERVAL 7 DAY AND deleted_at IS NULL AND removed_at IS NULL
                 ORDER BY score / POW(GREATEST(TIMESTAMPDIFF(SECOND, created_at, :now), 0) / 3600.0 + 2, 1.5) DESC, id DESC
                 LIMIT :limit OFFSET :offset
             ) p

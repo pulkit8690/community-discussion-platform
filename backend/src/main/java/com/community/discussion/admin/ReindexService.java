@@ -48,7 +48,7 @@ public class ReindexService {
 
     private static final String BATCH_SQL = """
             SELECT p.id, p.community_id, p.title, p.body, p.created_at,
-                   (p.deleted_at IS NOT NULL OR c.deleted_at IS NOT NULL) AS gone
+                   (p.deleted_at IS NOT NULL OR p.removed_at IS NOT NULL OR c.deleted_at IS NOT NULL) AS gone
             FROM posts p JOIN communities c ON c.id = p.community_id
             WHERE p.id > :last ORDER BY p.id LIMIT :limit""";
 

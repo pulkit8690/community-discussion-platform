@@ -27,7 +27,7 @@ public class PostThreadService {
 
     private static final String POST_SQL = """
             SELECT p.id, p.community_id, p.author_id, u.username AS author_name, p.title, p.body, p.score, p.created_at,
-                   p.deleted_at
+                   p.deleted_at, p.removed_at, p.edited_at
             FROM posts p
             JOIN communities c ON c.id = p.community_id
             LEFT JOIN users u ON u.id = p.author_id
@@ -48,7 +48,9 @@ public class PostThreadService {
                 .query((rs, n) -> PostResponse.of(rs.getLong("id"), rs.getLong("community_id"), rs.getLong("author_id"),
                         rs.getString("author_name"), rs.getString("title"), rs.getString("body"), rs.getInt("score"),
                         rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC),
-                        rs.getObject("deleted_at") != null))
+                        rs.getObject("deleted_at") != null, rs.getObject("removed_at") != null,
+                        rs.getObject("edited_at", LocalDateTime.class) == null ? null
+                                : rs.getObject("edited_at", LocalDateTime.class).toInstant(ZoneOffset.UTC)))
                 .optional()
                 .orElseThrow(() -> new ResourceNotFoundException("Post not found."));
         List<ThreadComment> comments = thread.load(postId);
@@ -65,7 +67,7 @@ public class PostThreadService {
 
         List<ThreadComment> withVotes = comments.stream()
                 .map(c -> new ThreadComment(c.id(), c.postId(), c.authorId(), c.authorName(), c.body(), c.score(),
-                        c.createdAt(), c.deleted(), votes.onComment(c.id()),
+                        c.createdAt(), c.deleted(), c.removed(), c.editedAt(), votes.onComment(c.id()),
                         c.replies().stream().map((CommentResponse r) -> r.withMyVote(votes.onComment(r.id()))).toList()))
                 .toList();
         return new PostDetailResponse(post.withMyVote(votes.post()), withVotes);

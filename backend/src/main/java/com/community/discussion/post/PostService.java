@@ -1,5 +1,6 @@
 package com.community.discussion.post;
 
+import com.community.discussion.common.ConflictException;
 import com.community.discussion.common.ForbiddenException;
 import com.community.discussion.common.ResourceNotFoundException;
 import com.community.discussion.community.Community;
@@ -59,6 +60,42 @@ public class PostService {
 
         events.publishEvent(new PostCreated(post.getId(), community.getId()));
         return post;
+    }
+
+    /**
+     * Edit the BODY (a title is immutable, like Reddit), by the author only, in ONE transaction: the new text, edited_at and a
+     * post.updated outbox row (so the search index re-embeds it) are written together or not at all, and the cached feed page is
+     * evicted after the commit. Not allowed on a deleted or removed post (409). Saving the same text again changes nothing.
+     * Order of the answers: unknown post, deleted community, or a private community you may not read: 404; someone else's post: 403.
+     */
+    @Transactional
+    public PostResponse edit(long postId, long userId, String body, String authorName) {
+        Post post = posts.findById(postId).orElseThrow(() -> new ResourceNotFoundException("Post not found."));
+        Community community = communities.findById(post.getCommunityId()).orElseThrow();
+        if (community.isDeleted()) {
+            throw new ResourceNotFoundException("Post not found.");
+        }
+        access.requireReadOrNotFound(community, userId, "Post not found.");
+        if (!post.getAuthorId().equals(userId)) {
+            throw new ForbiddenException("Only the author can edit this post.");
+        }
+        if (post.isDeleted() || post.isRemoved()) {
+            throw new ConflictException("Post unavailable", "A deleted or removed post cannot be edited.");
+        }
+        if (post.getBody().equals(body)) {
+            return PostResponse.of(post.getId(), community.getId(), userId, authorName, post.getTitle(), body, post.getScore(),
+                    post.getCreatedAt(), false, false, post.getEditedAt());
+        }
+        Instant now = clock.instant();
+        int changed = jdbc.sql("UPDATE posts SET body = :body, edited_at = :now WHERE id = :id AND deleted_at IS NULL AND removed_at IS NULL")
+                .param("body", body).param("now", LocalDateTime.ofInstant(now, ZoneOffset.UTC)).param("id", postId).update();
+        if (changed == 0) {
+            throw new ConflictException("Post unavailable", "A deleted or removed post cannot be edited."); // it was deleted meanwhile
+        }
+        outbox.recordPostUpdated(new PostCreatedPayload(postId, community.getId(), post.getTitle(), body, post.getCreatedAt()), now);
+        events.publishEvent(new PostUpdated(postId, community.getId()));
+        return PostResponse.of(post.getId(), community.getId(), userId, authorName, post.getTitle(), body, post.getScore(),
+                post.getCreatedAt(), false, false, now);
     }
 
     /**

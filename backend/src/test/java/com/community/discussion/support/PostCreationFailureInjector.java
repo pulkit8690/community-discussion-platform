@@ -23,11 +23,27 @@ public class PostCreationFailureInjector {
 
     public static final AtomicBoolean failNext = new AtomicBoolean(false);
     public static final AtomicBoolean failNextDelete = new AtomicBoolean(false);
+    public static final AtomicBoolean failNextEdit = new AtomicBoolean(false);
+    public static final AtomicBoolean failNextRemoval = new AtomicBoolean(false);
 
     @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
     void onPostCreated(PostCreated event) {
         if (failNext.get()) {
             throw new IllegalStateException("injected failure after the post and outbox inserts");
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    void onPostUpdated(com.community.discussion.post.PostUpdated event) {
+        if (failNextEdit.get()) {
+            throw new IllegalStateException("injected failure after the edit and its outbox row");
+        }
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
+    void onPostRemoved(com.community.discussion.post.PostRemoved event) {
+        if (failNextRemoval.get()) {
+            throw new IllegalStateException("injected failure after the removal and its outbox row");
         }
     }
 

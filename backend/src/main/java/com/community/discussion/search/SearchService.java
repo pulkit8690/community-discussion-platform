@@ -39,7 +39,7 @@ public class SearchService {
     private static final String SELECT = """
             SELECT p.id, p.title, LEFT(p.body, 200) AS body_preview, p.score, c.slug AS community_slug,
                    u.username AS author_name, p.created_at,
-                   (SELECT COUNT(*) FROM comments cm WHERE cm.post_id = p.id AND cm.deleted_at IS NULL) AS comment_count""";
+                   (SELECT COUNT(*) FROM comments cm WHERE cm.post_id = p.id AND cm.deleted_at IS NULL AND cm.removed_at IS NULL) AS comment_count""";
     private static final String FROM = """
             FROM posts p JOIN communities c ON c.id = p.community_id JOIN users u ON u.id = p.author_id""";
 

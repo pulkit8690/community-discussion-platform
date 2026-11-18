@@ -244,6 +244,15 @@ deliberately `+05:30`, so a UTC bug cannot hide. They do not touch the Compose c
 | DELETE | `/api/communities/{slug}` | token | owner only (`403` for anyone else and for the seeded communities, `404` if unknown or already deleted). Soft delete; `204` |
 | DELETE | `/api/posts/{id}` | token | author only (`403` otherwise, `404` if unknown). Soft delete; `204`, and `204` again if repeated |
 | DELETE | `/api/comments/{id}` | token | author only, same codes. Soft delete; the comment stays in the tree |
+| PUT | `/api/posts/{id}` | token | edit the **body** (`{"body"}`, 1 to 10,000; the title is immutable). Author only (`403`); `404` if unknown or not readable; `409` on a deleted or removed post. Sets `editedAt`, writes a `post.updated` outbox row in the same transaction and evicts the cached feed page |
+| PUT | `/api/comments/{id}` | token | the same for a comment or reply (no outbox row; comments are not indexed) |
+| POST | `/api/posts/{id}/remove`, `/api/comments/{id}/remove` | owner or admin | moderator removal: body blanked, item stays in the tree as `removed: true` (`[removed]` in the UI, distinct from `[deleted]`); a post removal also writes a `post.deleted` outbox row and evicts the feed page. `204`, and again if repeated; `403` for a reader who is not a moderator; `404` for a private community you cannot read |
+| POST | `/api/posts/{id}/report`, `/api/comments/{id}/report` | token | `{"reason": SPAM\|HARASSMENT\|OFF_TOPIC\|OTHER, "details"?}` (details up to 500). One report per user and item, idempotent; your own content `400`; deleted or removed `409`; only what you may read |
+| GET | `/api/communities/{slug}/reports?status=OPEN&page=0` | owner or admin | the reports of the community (20 per page, newest first) with the reporter's username and an excerpt; `status` is OPEN, DISMISSED or ACTIONED |
+| POST | `/api/reports/{id}/resolve` | owner or admin | `{"action": DISMISS\|REMOVE}`; REMOVE removes the item through the same moderation service in the same transaction and closes every open report of it as ACTIONED; an already resolved report is `409` |
+| PUT / DELETE | `/api/posts/{id}/save`, `/api/comments/{id}/save`, `/api/posts/{id}/hide` | token | save and hide (idempotent `204`; only what you may read) |
+| GET | `/api/me/saved?page=0&size=20` | token | my saved posts and comments, newest first, only what I may still read |
+| GET | `/api/me/post-states?ids=1,2,3` | token | for up to 50 post ids an object keyed by id with `{myVote, saved, hidden}`; ids I cannot access are left out without a trace (`400` for none or more than 50) |
 | POST | `/api/communities/{slug}/posts` | token | title 1 to 300 characters, body 1 to 10,000; the author is the token's user, never the request body; `404` for an unknown slug. Inserts the post and one `post.created` outbox row in one transaction |
 | GET | `/api/search?q=...` | public | `q` 2 to 200 characters (after trimming), else `400`. `{results, servedBy}`: up to 10 results (id, title, bodyPreview, score = the post vote score, communitySlug, authorName, createdAt, commentCount, similarity), `servedBy` is `vector` or `fulltext` (see "Search") |
 | POST | `/api/admin/reindex` | header `X-Admin-Key` | rebuilds the vector index from MySQL (see "Search"). `404` when the API has no `ADMIN_KEY`, `401` for a wrong or missing key (a user token is not enough), `409` when indexing is off, `503` with the counts so far if the model or Qdrant is down |
@@ -282,6 +291,17 @@ visibility matrix test runs every one of those for six kinds of caller (anonymou
 
 **Who may manage:** owner and admins list and answer join requests and list members; the owner removes anyone except themselves, an admin removes only plain members;
 only the owner changes roles; the owner cannot leave or be removed (delete the community instead). Everything returns usernames, never emails.
+
+## Editing, moderation, reports, saved and hidden
+
+- **Edit** changes the body only and records `editedAt`. The edit, `edited_at` and a `post.updated` outbox row commit in one transaction (a forced rollback leaves none of them,
+  tested), so the search consumer re-embeds the new text; the cached feed page is evicted after the commit.
+- **Moderator removal** is for the owner and admins of the community. It is a third state next to live and deleted: the row stays, the body is blanked in the same
+  statement, `removed_at` and `removed_by` (an audit column, no foreign key) are set, and the JSON says `removed: true` with a null body and author. Removed posts leave the feed, search and the
+  vector index (a `post.deleted` outbox row); votes, comments and replies on a removed item are `409`; the replies of a removed comment stay.
+- **Reports** feed a moderation queue per community. Resolving with REMOVE goes through the same removal service, so a reported post is removed atomically with its outbox row.
+- **Saved and hidden** are per-user preferences. **Trade-off:** the feed page is cached and shared by everybody, so a hidden post cannot be filtered server-side without breaking the
+  cache; the client reads `post-states` after each page and filters hidden ids (a hidden post still costs its row in the cached page).
 
 ## Soft deletes
 
@@ -606,7 +626,7 @@ of the full stack, all recorded in `docs/PROGRESS.md`.
 - Hybrid search (merging vector and keyword hits, reciprocal rank fusion), a weak-result fallback (no absolute floor separates good from bad, see "Tuning the cut"), OpenAI embeddings (stub profile only)
 - A cloud deployment, Kubernetes, a metrics dashboard (the metrics are plain Actuator endpoints behind a key)
 - Cursor pagination, a stored hot score, cache invalidation on votes, caching of any page other than page 0 at size 20
-- Editing posts and comments (deleting is in; there is no edit, no restore and no hard delete)
+- Restoring or hard-deleting posts and comments (editing and deleting are in; a removed post stays removed)
 - Renaming a username, or changing a community's slug, name or owner
 
 ## Spring Boot 4 / Spring Security 7 differences that bit

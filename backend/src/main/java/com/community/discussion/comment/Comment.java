@@ -47,6 +47,14 @@ public class Comment {
     @Column(name = "deleted_at", insertable = false, updatable = false)
     private Instant deletedAt;
 
+    /** Set by the moderator-removal statement (plain SQL), read-only here. */
+    @Column(name = "removed_at", insertable = false, updatable = false)
+    private Instant removedAt;
+
+    /** Set by the body-edit statement (plain SQL), read-only here. */
+    @Column(name = "edited_at", insertable = false, updatable = false)
+    private Instant editedAt;
+
     protected Comment() {
         // for JPA
     }
@@ -89,6 +97,18 @@ public class Comment {
 
     public Instant getDeletedAt() {
         return deletedAt;
+    }
+
+    public Instant getRemovedAt() {
+        return removedAt;
+    }
+
+    public boolean isRemoved() {
+        return removedAt != null;
+    }
+
+    public Instant getEditedAt() {
+        return editedAt;
     }
 
     public boolean isDeleted() {

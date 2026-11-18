@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import com.community.discussion.common.EditBodyRequest;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,6 +35,13 @@ public class PostController {
                                @Valid @RequestBody CreatePostRequest request) {
         long userId = CurrentUser.id(jwt);
         return PostResponse.from(posts.create(slug, userId, request.title(), request.body()), users.usernameOf(userId));
+    }
+
+    /** Edit the body of your own post (the title is immutable). Returns the post with {@code editedAt}. */
+    @PutMapping("/api/posts/{id}")
+    public PostResponse edit(@PathVariable long id, @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody EditBodyRequest request) {
+        long userId = CurrentUser.id(jwt);
+        return posts.edit(id, userId, request.body(), users.usernameOf(userId));
     }
 
     /**

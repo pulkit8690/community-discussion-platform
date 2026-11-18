@@ -38,6 +38,7 @@ public abstract class AbstractCommunityTest extends AbstractVoteTest {
             jdbc.sql("DELETE FROM comments WHERE parent_id IS NOT NULL AND post_id IN (" + posts + ")").param("s", slug).update();
             jdbc.sql("DELETE FROM comments WHERE post_id IN (" + posts + ")").param("s", slug).update();
             jdbc.sql("DELETE FROM posts WHERE community_id = (SELECT id FROM communities WHERE slug = :s)").param("s", slug).update();
+            jdbc.sql("DELETE FROM reports WHERE community_id = (SELECT id FROM communities WHERE slug = :s)").param("s", slug).update();
             jdbc.sql("DELETE FROM community_members WHERE community_id = (SELECT id FROM communities WHERE slug = :s)").param("s", slug).update();
             jdbc.sql("DELETE FROM communities WHERE slug = :s").param("s", slug).update();
         }
