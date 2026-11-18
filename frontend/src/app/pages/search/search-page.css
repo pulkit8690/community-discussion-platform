@@ -82,3 +82,8 @@
   color: var(--muted);
   font-size: var(--text-small);
 }
+
+/* breathing room between the AI summary card and the result count */
+app-answer-card + .search-summary {
+  margin-top: var(--space-4);
+}

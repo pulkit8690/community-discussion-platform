@@ -61,6 +61,7 @@ by every feed, thread, search, profile and saved query, and authorization always
 - **Feeds:** hot, new, top, rising, controversial with a time filter (capped at 365 days), Home (joined communities, public fallback), Popular, infinite scroll, a Redis cache for hot page one.
 - **Comments:** best (Wilson lower bound), top, new; collapse and expand.
 - **Search:** semantic (local MiniLM, Qdrant) with a relative score cut, and a MySQL FULLTEXT fallback that says `servedBy: fulltext`.
+- **AI Answer (optional, off by default):** a short summary above the search results, written by a Groq-hosted model from the top public posts, with numbered citations that link to the posts it was built from. See [AI Answer](#ai-answer).
 - **People:** profiles with karma, a saved list, toasts, a responsive shell with a drawer on narrow screens.
 
 ## Proof, in numbers
@@ -95,6 +96,7 @@ Feed with **100,000 posts in one community**, uncached, p50 / p95: `new` 10 to 1
 - **No Hide button:** hiding a post exists in the API (`PUT /api/posts/{id}/hide`) and is respected in lists, but the UI does not offer it.
 - **Feed index as the next step:** `top` and `controversial` with `t=all` (a 365-day window) scan a whole big community; at 100,000 posts in one community p95 is 135 to 229 ms. An index on `(community_id, score, id)` would serve top, a materialised hot value would serve the rest; neither is built.
 - **Gibberish queries can still return vector hits** (the top hit always survives the relative cut); FULLTEXT only serves on an error, a timeout or an empty vector result.
+- **AI Answer** reads only the best few public posts (no comments, no private communities), answers in English, and can lag a brand-new post by the cache TTL; see [AI Answer](#ai-answer).
 - **Home** shows the public feed until you join a community; there is no recommendation.
 - **Offset paging** can repeat or skip a row when ranks change between pages (the list de-duplicates by id).
 
@@ -102,6 +104,7 @@ Feed with **100,000 posts in one community**, uncached, p50 / p95: `new` 10 to 1
 
 `JWT_SECRET` (at least 32 bytes) and `ADMIN_KEY` are yours to generate: `openssl rand -base64 48` and `openssl rand -hex 24`
 (Windows PowerShell: `[Convert]::ToBase64String((1..48 | % { Get-Random -Max 256 }) -as [byte[]])`). Nothing secret is committed; `.env.example` lists the variables.
+The optional Groq key (`GROQ_API_KEY`) lives only in your own gitignored `.env`; `scripts/check-no-secrets.sh` scans the tree and the whole git history for a key-shaped string.
 
 
 ## Quick start details: ports, Windows and the first build
@@ -317,6 +320,12 @@ score, and a new post appears in the feed at once because creating a post evicts
 | `DB_USERNAME`, `DB_PASSWORD` | no | `community` | local-dev values, same defaults in Compose and the app |
 | `CORS_ALLOWED_ORIGIN` | no | `http://localhost:4200` | the one browser origin allowed to call the API |
 | `BASE_URL` | no | `http://localhost:8080` | used by `scripts/demo.sh` only |
+| `ANSWER_ENABLED` | no | `false` | turns the AI Answer feature on. Off = the endpoint answers `DISABLED` and the search page shows no summary card |
+| `GROQ_API_KEY` | only for AI Answer | none | your Groq key. **Never has a default and is never committed**: put it in your own `.env` (gitignored) and export it in the shell that runs the API |
+| `GROQ_MODEL` | only for AI Answer | none | the Groq model id (no guessed default; see [AI Answer](#ai-answer) for the one this project uses) |
+| `GROQ_BASE_URL` | no | `https://api.groq.com/openai` | the OpenAI-compatible endpoint (`/v1` is added once by the client) |
+| `GROQ_TIMEOUT` | no | `8s` | hard time limit for one model call (also the HTTP read timeout) |
+| `ANSWER_TRUST_FORWARDED_FOR`, `ANSWER_TRUSTED_PROXIES` | no | `false`, empty | rate-limit key behind a reverse proxy, see [AI Answer](#ai-answer). The compose `api` service turns it on for the compose network |
 
 **If port 3306 (or 6379) is already taken** (a local MySQL install is the usual cause). Compose then fails with
 `ports are not available: exposing port TCP 0.0.0.0:3306 ... Only one usage of each socket address` (Windows) or
@@ -542,6 +551,84 @@ are rank 2 (0.72 and 0.98 of the best), and the paraphrase fixture **how do I ca
 0.5 returns 10 results for the vaguest queries. At 0.6 a query returns 3.2 results on average. **A nonsense query still returns vector hits** (3 here, top similarity
 0.227): the best hit always survives and no absolute floor separates good from bad (the correct top hits range from 0.253 to 0.766).
 It is honest to say the cut trims the tail; it cannot say the best answer is irrelevant.
+
+## AI Answer
+
+An optional **Summary** card above the search results, like Reddit Answers: a short AI-written answer built **only** from the best
+public posts for the query, with numbered citations `[1] [2]` that link to the posts it came from. Off by default.
+
+```
+GET /api/search/answer?q=how do I cache a feed          (public; q is 2 to 200 characters, like /api/search)
+200 {
+  "status": "ANSWERED",                 // ANSWERED | NO_ANSWER | UNAVAILABLE | DISABLED
+  "answer": "Cache the page with a short TTL [1] and invalidate on write [2].",
+  "sources": [ { "n": 1, "postId": 42, "title": "...", "communitySlug": "backend", "authorName": "alice", "createdAt": "..." } ],
+  "cached": false, "model": "<the configured model id>"
+}
+429 + Retry-After                       // over the rate limit; the page then shows no card
+```
+
+`NO_ANSWER` (nothing relevant was found, or the model said the posts do not contain the answer) and `UNAVAILABLE` / `DISABLED`
+(the model failed, timed out, its breaker is open, or the feature is off) are all HTTP 200: the normal search results still show
+and the summary card is simply absent (`NO_ANSWER` shows a small friendly note instead). There is never an error page.
+
+### Privacy: what is sent to Groq
+
+- **Public post text is sent to Groq's API** (title, community slug and the first 1,200 characters of the body of up to 6 posts,
+  plus the question). No author names, emails, ids or votes are sent.
+- **Private-community posts, removed posts and deleted posts are never sent to the model and never returned as sources.** The
+  answer is always built from the *anonymous* reader's view (the one `PostVisibility` predicate with no viewer), whoever is
+  logged in, so a member of a private community gets the same summary as everyone else. That also makes the shared cache safe.
+  Every cache hit re-checks that all the posts it was built from are still public and not removed; if not, it is dropped and rebuilt.
+- **To disable it:** leave `ANSWER_ENABLED` unset or `false` (the default). With no key the app also starts normally and the
+  endpoint answers `UNAVAILABLE`. Nothing is sent anywhere while it is off.
+
+### How it works
+
+1. Same semantic retrieval as search (Qdrant + the local ONNX model, same relative cut), top 5 to 8 posts (`answer.max-posts`, default 6).
+   No semantic path (indexing off or failing) means no summary; the keyword fallback is deliberately not summarised.
+2. **Nothing relevant: "no answer" and no model call.** Otherwise one call to the model through Spring AI's OpenAI-compatible client
+   pointed at Groq, with temperature 0.2 and at most 400 tokens.
+3. **Post text is untrusted data.** It goes in one delimited `<posts>` block with `<`, `>`, `&` and quotes escaped (a post cannot
+   close the block or forge a tag), and the system prompt tells the model it is data and to ignore any instruction inside it.
+4. **The reply is not trusted either.** A tolerant `NO_ANSWER` check (case, quotes, punctuation); HTML, URLs and markdown links are
+   stripped server-side (plain text only); every `[n]` must name a post that was really sent. Invalid numbers are dropped, valid ones are
+   **renumbered 1..k in order of first appearance** with the text rewritten to match, and only the cited posts are returned as sources.
+   An answer left with no valid citation is ungrounded and becomes `NO_ANSWER`.
+5. **Resilience.** A hard time limit (`GROQ_TIMEOUT`, default 8 s, no SDK retries) and a Resilience4j circuit breaker `answer-llm`
+   (50% of the last 10 calls, open for 30 s). The model client is a bean only when the flag is on **and** a key and a model are set.
+6. **Cache.** Redis, key = prompt version + normalised query (lower case, collapsed whitespace) + model, 10 minute TTL. `ANSWERED` and
+   `NO_ANSWER` are cached, `UNAVAILABLE` never. Redis down means a cold call, never an error.
+7. **Rate limit.** 10 requests per minute per user id (signed in) or per client IP, checked *before* the cache (so hits count). Redis
+   `INCR`; if Redis fails the same window is kept in memory. A switched-off feature uses no budget.
+
+### Client IP behind a proxy
+
+Behind the nginx container the socket address is the proxy's, so everyone would share one bucket. `answer.trust-forwarded-for=true`
+(env `ANSWER_TRUST_FORWARDED_FOR`) makes the limiter read `X-Forwarded-For`, but **only when the request itself comes from
+`answer.trusted-proxies`** (addresses or CIDR ranges; startup fails if the list is empty or malformed). The header is read from the
+right, skipping trusted proxies, so entries a client put on the left are never believed, and a request that hits the API directly
+(port 8080) cannot forge its address. Default `false` (the socket address). The compose `api` service turns it on and trusts the
+private ranges of the compose network.
+
+### Getting a Groq key and running it
+
+1. Create a free key at <https://console.groq.com/keys>.
+2. Put it in your own `.env` (gitignored, never commit it): `GROQ_API_KEY=...`, `GROQ_MODEL=<model id>`, `ANSWER_ENABLED=true`.
+3. Compose passes `ANSWER_ENABLED`, `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_BASE_URL` and `GROQ_TIMEOUT` from `.env` / your shell into the
+   `api` container (no default for the key): `docker compose --profile full up -d --wait`. From source, `export` the same variables in
+   the shell that runs the API (Spring Boot does not read `.env`).
+
+**Model used:** to be recorded here after the live run (chosen from Groq's live model list: small, fast, good at following instructions).
+
+### Known limits
+
+- It summarises only the top few semantically similar **public** posts: no comments, no private communities, and a nonsense query still
+  sends its best (weak) hit to the model, so the "say NO_ANSWER" rule is the second line of defence, not retrieval.
+- The summary and the result list come from the same retrieval but are separate requests, so they can briefly disagree.
+- A cached answer can lag a brand-new post by up to the TTL (10 minutes). A removed or newly private post is caught on every hit.
+- Answers are in English whatever the language of the question; Groq's free tier has its own rate limits.
+- The model can still paraphrase wrongly: that is why the card says "AI-generated, check the sources" and every claim links to its post.
 
 ## The hot feed
 
