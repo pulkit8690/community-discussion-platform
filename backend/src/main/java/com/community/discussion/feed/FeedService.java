@@ -73,27 +73,61 @@ public class FeedService {
      * body is never carried past it. Deleted and removed posts are never candidates.
      */
     static String sql(FeedSort sort, boolean windowed) {
-        return "SELECT p.id, p.title, p.body_preview, p.score, p.author_id, u.username AS author_name, p.community_id, p.created_at,\n"
+        return sql(sort, windowed, false);
+    }
+
+    /** {@code popular}: every live PUBLIC community instead of one; a private community's posts can never be a candidate. */
+    static String sql(FeedSort sort, boolean windowed, boolean popular) {
+        String scope = popular ? "community_id IN (SELECT id FROM communities WHERE deleted_at IS NULL AND visibility = 'PUBLIC')"
+                : "community_id = :cid";
+        return "SELECT p.id, p.title, p.body_preview, p.score, p.author_id, u.username AS author_name, p.community_id, p.created_at, cm.slug AS community_slug,\n"
                 + "       (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.deleted_at IS NULL AND c.removed_at IS NULL) AS comment_count\n"
                 + "FROM (\n"
                 + "    SELECT id, title, LEFT(body, 200) AS body_preview, score, author_id, community_id, created_at, " + sort.key() + " AS sort_key\n"
                 + "    FROM posts\n"
-                + "    WHERE community_id = :cid AND deleted_at IS NULL AND removed_at IS NULL" + (windowed ? " AND created_at > :since" : "") + "\n"
+                + "    WHERE " + scope + " AND deleted_at IS NULL AND removed_at IS NULL" + (windowed ? " AND created_at > :since" : "") + "\n"
                 + "    ORDER BY " + sort.key() + " DESC, id DESC\n"
                 + "    LIMIT :limit OFFSET :offset\n"
                 + ") p\n"
                 + "JOIN users u ON u.id = p.author_id\n"
+                + "JOIN communities cm ON cm.id = p.community_id\n"
                 + "ORDER BY p.sort_key DESC, p.id DESC";
     }
 
+    /**
+     * The feed across all PUBLIC communities (public endpoint, the same for everybody, so the cache needs no viewer
+     * check). Same sorts, windows and 365-day cap as a community feed; deleted and removed posts and posts of deleted or private
+     * communities are never candidates. Only hot, page 0, size 20 is cached, under its own key.
+     */
+    public FeedResponse popular(int page, int size, FeedSort sort, FeedPeriod period) {
+        if (sort != FeedSort.HOT || !FeedCache.isCacheable(page, size)) {
+            return loadRows(null, page, size, sort, period);
+        }
+        FeedCache.Lookup lookup = cache.getPopular();
+        if (lookup.status() == FeedCache.Lookup.Status.HIT) {
+            cacheHits.increment();
+            return lookup.value();
+        }
+        cacheMisses.increment();
+        FeedResponse fresh = loadRows(null, page, size, sort, period);
+        if (lookup.status() == FeedCache.Lookup.Status.MISS) {
+            cache.putPopular(fresh);
+        }
+        return fresh;
+    }
+
     private FeedResponse load(Community community, int page, int size, FeedSort sort, FeedPeriod period) {
+        return loadRows(community.getId(), page, size, sort, period);
+    }
+
+    /** {@code communityId == null} means the popular scope. */
+    private FeedResponse loadRows(Long communityId, int page, int size, FeedSort sort, FeedPeriod period) {
         // the connection's session zone is forced to UTC (application.yml), so a UTC LocalDateTime is exact
         LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
 
         // one extra row tells us whether a next page exists, without a COUNT(*)
         Instant since = sort.windowStart(clock.instant(), period);
-        List<FeedItem> rows = jdbc.sql(sql(sort, since != null))
-                .param("cid", community.getId())
+        List<FeedItem> rows = (communityId == null ? jdbc.sql(sql(sort, since != null, true)) : jdbc.sql(sql(sort, since != null, false)).param("cid", communityId))
                 .param("now", now)
                 .param("since", since == null ? now : LocalDateTime.ofInstant(since, ZoneOffset.UTC))
                 .param("limit", size + 1)
@@ -109,6 +143,6 @@ public class FeedService {
         Instant createdAt = rs.getObject("created_at", LocalDateTime.class).toInstant(ZoneOffset.UTC);
         return new FeedItem(rs.getLong("id"), rs.getString("title"), rs.getString("body_preview"), rs.getInt("score"),
                 rs.getLong("author_id"), rs.getString("author_name"), rs.getLong("community_id"), createdAt,
-                rs.getLong("comment_count"));
+                rs.getLong("comment_count"), rs.getString("community_slug"));
     }
 }
