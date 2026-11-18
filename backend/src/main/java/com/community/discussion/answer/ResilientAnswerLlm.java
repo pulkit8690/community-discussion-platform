@@ -3,6 +3,9 @@ package com.community.discussion.answer;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import io.github.resilience4j.timelimiter.TimeLimiter;
+import io.github.resilience4j.timelimiter.TimeLimiterConfig;
+
+import java.time.Duration;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,9 +39,24 @@ final class ResilientAnswerLlm implements AnswerLlm {
 
     @Override
     public String complete(String systemPrompt, String userPrompt) {
+        return run(timeLimiter, systemPrompt, userPrompt);
+    }
+
+    /**
+     * The retry's call: the same breaker (so it is counted like any other call, by its transport outcome), but a time limit of
+     * {@code timeLimit}, the part of the overall budget the first call left over.
+     */
+    @Override
+    public String complete(String systemPrompt, String userPrompt, Duration timeLimit) {
+        TimeLimiter limiter = TimeLimiter.of("answer-llm-call", TimeLimiterConfig.custom()
+                .timeoutDuration(timeLimit).cancelRunningFuture(true).build());
+        return run(limiter, systemPrompt, userPrompt);
+    }
+
+    private String run(TimeLimiter limiter, String systemPrompt, String userPrompt) {
         try {
             return breaker.executeCallable(() ->
-                    timeLimiter.executeFutureSupplier(() -> calls.submit(() -> delegate.complete(systemPrompt, userPrompt))));
+                    limiter.executeFutureSupplier(() -> calls.submit(() -> delegate.complete(systemPrompt, userPrompt))));
         } catch (CallNotPermittedException e) {
             throw new AnswerLlmException("model breaker is open", e);
         } catch (AnswerLlmException e) {

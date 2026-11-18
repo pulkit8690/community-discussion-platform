@@ -10,6 +10,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -39,10 +40,10 @@ public class AnswerService {
 
     private static final Logger log = LoggerFactory.getLogger(AnswerService.class);
 
-    /** A result plus the ids of every post that went into the prompt. */
-    private record Outcome(AnswerResponse response, List<Long> sentPostIds) {
+    /** A result, the ids of every post that went into the prompt, and its cache TTL (null = the normal {@code answer.cache-ttl}). */
+    private record Outcome(AnswerResponse response, List<Long> sentPostIds, Duration cacheTtl) {
         static Outcome of(AnswerResponse response) {
-            return new Outcome(response, List.of());
+            return new Outcome(response, List.of(), null);
         }
     }
 
@@ -52,6 +53,7 @@ public class AnswerService {
     private final ObjectProvider<AnswerLlm> llm;
     private final AnswerCache cache;
     private final MeterRegistry meters;
+    private final AnswerGenerator generator;
 
     public AnswerService(AnswerProperties properties, SearchService search, JdbcClient jdbc, ObjectProvider<AnswerLlm> llm,
                          AnswerCache cache, MeterRegistry meters) {
@@ -61,6 +63,7 @@ public class AnswerService {
         this.llm = llm;
         this.cache = cache;
         this.meters = meters;
+        this.generator = new AnswerGenerator(properties, meters);
     }
 
     public boolean enabled() {
@@ -100,7 +103,12 @@ public class AnswerService {
         Outcome outcome = compute(query, model);
         AnswerStatus status = outcome.response().status();
         if (status == AnswerStatus.ANSWERED || status == AnswerStatus.NO_ANSWER) {
-            cache.put(query, modelName, new AnswerCache.Entry(outcome.response(), outcome.sentPostIds()));
+            AnswerCache.Entry entry = new AnswerCache.Entry(outcome.response(), outcome.sentPostIds());
+            if (outcome.cacheTtl() == null) {
+                cache.put(query, modelName, entry);
+            } else {
+                cache.put(query, modelName, entry, outcome.cacheTtl()); // e.g. a reply that stayed uncited after the retry: 30 s
+            }
         }
         return outcome.response();
     }
@@ -121,18 +129,8 @@ public class AnswerService {
             return Outcome.of(AnswerResponse.noAnswer(model.modelName())); // nothing relevant: the model is not called
         }
         List<Long> sent = posts.stream().map(AnswerCandidate::postId).toList();
-        AnswerPrompt.Built prompt = AnswerPrompt.build(query, posts, properties.maxBodyChars());
-        String raw;
-        try {
-            raw = model.complete(prompt.system(), prompt.user());
-        } catch (RuntimeException e) {
-            log.warn("answer: the model call failed ({})", e.toString());
-            return Outcome.of(AnswerResponse.unavailable());
-        }
-        AnswerResponse response = AnswerPostProcessor.process(raw, posts)
-                .map(p -> AnswerResponse.answered(p.answer(), p.sources(), model.modelName()))
-                .orElseGet(() -> AnswerResponse.noAnswer(model.modelName()));
-        return new Outcome(response, sent);
+        AnswerGenerator.Result generated = generator.generate(query, posts, model);
+        return new Outcome(generated.response(), sent, generated.cacheTtl());
     }
 
     /** True when every post is still visible to an anonymous reader (public community, not deleted, not removed). */

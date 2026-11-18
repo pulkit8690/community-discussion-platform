@@ -61,8 +61,13 @@ public class AnswerCache {
     }
 
     public void put(String query, String model, Entry entry) {
+        put(query, model, entry, properties.cacheTtl());
+    }
+
+    /** Same, with a TTL of its own (a shaky outcome, such as a reply that stayed uncited after the retry, is kept only briefly). */
+    public void put(String query, String model, Entry entry, java.time.Duration ttl) {
         try {
-            redis.opsForValue().set(key(query, model), json.writeValueAsString(entry), properties.cacheTtl());
+            redis.opsForValue().set(key(query, model), json.writeValueAsString(entry), ttl);
         } catch (RuntimeException e) {
             log.warn("answer cache write failed, the answer was served anyway: {}", e.toString());
         }

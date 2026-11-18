@@ -52,6 +52,34 @@ class AnswerPostProcessorTest {
         assertThat(AnswerPostProcessor.isNoAnswer(null)).isTrue();
     }
 
+    // ---- classify: a refusal is not the same as a missing citation (only the latter is retried) ----------------------
+
+    private static AnswerPostProcessor.Kind kind(String raw, int count) {
+        return AnswerPostProcessor.classify(raw, sent(count)).kind();
+    }
+
+    @Test
+    void classifySeparatesGroundedRefusedAndUncitedReplies() {
+        assertThat(kind("Use a TTL [1].", 2)).isEqualTo(AnswerPostProcessor.Kind.ANSWERED);
+        assertThat(kind("NO_ANSWER", 2)).isEqualTo(AnswerPostProcessor.Kind.NO_ANSWER);
+        assertThat(kind("\"No_Answer.\"", 2)).isEqualTo(AnswerPostProcessor.Kind.NO_ANSWER);
+        assertThat(kind("<b>NO_ANSWER</b>", 2)).isEqualTo(AnswerPostProcessor.Kind.NO_ANSWER);
+        assertThat(kind("", 2)).as("an empty reply is a refusal, not worth a retry").isEqualTo(AnswerPostProcessor.Kind.NO_ANSWER);
+        assertThat(kind("Use a TTL and invalidate on write.", 2)).isEqualTo(AnswerPostProcessor.Kind.UNCITED);
+        assertThat(kind("Only bad numbers [8] [0].", 2)).isEqualTo(AnswerPostProcessor.Kind.UNCITED);
+        assertThat(kind("Looks cited [2].", 0)).as("no post was sent, so no number is valid").isEqualTo(AnswerPostProcessor.Kind.UNCITED);
+        assertThat(kind("<script>alert(1)</script>", 2)).as("nothing citable left after cleaning").isEqualTo(AnswerPostProcessor.Kind.UNCITED);
+        assertThat(kind("https://evil.example/login", 2)).isEqualTo(AnswerPostProcessor.Kind.UNCITED);
+    }
+
+    @Test
+    void classifyAgreesWithProcessOnTheAnsweredCase() {
+        var classified = AnswerPostProcessor.classify("Use a TTL [2]. Then more [1].", sent(2));
+        assertThat(classified.kind()).isEqualTo(AnswerPostProcessor.Kind.ANSWERED);
+        assertThat(classified.processed()).isEqualTo(run("Use a TTL [2]. Then more [1].", 2).orElseThrow());
+        assertThat(AnswerPostProcessor.classify("NO_ANSWER", sent(2)).processed()).isNull();
+    }
+
     // ---- citations: validate, drop, renumber --------------------------------------------------------------------
 
     @Test

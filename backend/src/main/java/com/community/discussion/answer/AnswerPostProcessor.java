@@ -25,6 +25,19 @@ final class AnswerPostProcessor {
     record Processed(String answer, List<AnswerSource> sources) {
     }
 
+    /**
+     * What a model reply turned out to be. {@code NO_ANSWER}: the model said the posts do not contain the answer (a genuine
+     * refusal, never retried). {@code UNCITED}: it did say something, but nothing citable survived (no valid [n], or only
+     * markup/links): that is the case worth one retry. {@code ANSWERED}: a grounded answer.
+     */
+    enum Kind { ANSWERED, NO_ANSWER, UNCITED }
+
+    record Classified(Kind kind, Processed processed) {
+        static Classified of(Kind kind) {
+            return new Classified(kind, null);
+        }
+    }
+
     private static final String EDGE = "[\\s\"'`*_.!:,;()\\[\\]\\u201C\\u201D\\u2018\\u2019\\u00AB\\u00BB-]*";
     private static final int FLAGS = Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
     /** The whole reply is just the marker: "NO_ANSWER", "no answer.", "\"No_Answer\"". */
@@ -57,12 +70,21 @@ final class AnswerPostProcessor {
 
     /** Empty means: show "no answer" (the model said so, the text was empty after cleaning, or no citation survived). */
     static Optional<Processed> process(String raw, List<AnswerCandidate> sent) {
+        Classified result = classify(raw, sent);
+        return result.kind() == Kind.ANSWERED ? Optional.of(result.processed()) : Optional.empty();
+    }
+
+    /** Same work as {@link #process}, but says which kind of "nothing" it was, so a caller can tell a refusal from a missing citation. */
+    static Classified classify(String raw, List<AnswerCandidate> sent) {
         if (isNoAnswer(raw)) {
-            return Optional.empty();
+            return Classified.of(Kind.NO_ANSWER);
         }
         String text = sanitize(raw);
-        if (text.isBlank() || isNoAnswer(text)) {
-            return Optional.empty();
+        if (text.isBlank()) {
+            return Classified.of(Kind.UNCITED); // only markup or links: said something, nothing citable left
+        }
+        if (isNoAnswer(text)) {
+            return Classified.of(Kind.NO_ANSWER); // e.g. "<b>NO_ANSWER</b>"
         }
         Map<Integer, AnswerCandidate> byNumber = new LinkedHashMap<>();
         sent.forEach(c -> byNumber.put(c.n(), c));
@@ -76,7 +98,7 @@ final class AnswerPostProcessor {
             }
         }
         if (renumber.isEmpty()) {
-            return Optional.empty();
+            return Classified.of(Kind.UNCITED);
         }
 
         // Pass 2: rewrite each group with the new numbers; a group with nothing valid disappears.
@@ -96,7 +118,7 @@ final class AnswerPostProcessor {
 
         List<AnswerSource> sources = new ArrayList<>();
         renumber.forEach((original, renumbered) -> sources.add(byNumber.get(original).toSource(renumbered)));
-        return Optional.of(new Processed(tidy(out.toString()), sources));
+        return new Classified(Kind.ANSWERED, new Processed(tidy(out.toString()), sources));
     }
 
     /** The original numbers in a group that name a sent post, in order; a malformed group (a range, a huge number) yields none. */

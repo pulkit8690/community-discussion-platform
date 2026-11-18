@@ -33,6 +33,8 @@ class GroqWireTest {
     private volatile int status = 200;
     private volatile long delayMillis;
     private volatile String content = "Use a TTL [1].";
+    /** When set, request n gets replies.get(min(n, size-1)) instead of {@code content}. */
+    private volatile List<String> replies;
 
     @BeforeEach
     void start() throws IOException {
@@ -58,9 +60,11 @@ class GroqWireTest {
                 Thread.currentThread().interrupt();
             }
         }
+        List<String> scripted = replies;
+        String body = scripted == null ? content : scripted.get(Math.min(requests.get() - 1, scripted.size() - 1));
         String json = status == 200
                 ? "{\"id\":\"c1\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"m\",\"choices\":[{\"index\":0,"
-                + "\"message\":{\"role\":\"assistant\",\"content\":\"" + content + "\"},\"finish_reason\":\"stop\"}],"
+                + "\"message\":{\"role\":\"assistant\",\"content\":\"" + body + "\"},\"finish_reason\":\"stop\"}],"
                 + "\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}"
                 : "{\"error\":{\"message\":\"boom\",\"type\":\"server_error\"}}";
         byte[] out = json.getBytes(StandardCharsets.UTF_8);
@@ -96,6 +100,48 @@ class GroqWireTest {
     void sendsReasoningEffortOnlyWhenConfigured() {
         client(Duration.ofSeconds(5), "low").complete("s", "u");
         assertThat(bodies.getFirst()).contains("\"reasoning_effort\":\"low\"");
+    }
+
+    @Test
+    void anUncitedReplyIsRetriedExactlyOnceOverTheRealClientWithTheExtraInstruction() {
+        replies = List.of("Cache page one for 45 seconds.", "Cache page one for 45 seconds [1].", "never asked for");
+        AnswerProperties props = new AnswerProperties(true, 6, 1200, Duration.ofMinutes(10), Duration.ofSeconds(8), false, List.of(),
+                new AnswerProperties.RateLimit(10), new AnswerProperties.Breaker(10, 5, 50, Duration.ofSeconds(30)),
+                new AnswerProperties.Llm(KEY, "http://127.0.0.1:" + server.getAddress().getPort() + "/openai", "llama-test", ""));
+        io.github.resilience4j.circuitbreaker.CircuitBreaker breaker = io.github.resilience4j.circuitbreaker.CircuitBreaker.ofDefaults("wire");
+        io.github.resilience4j.timelimiter.TimeLimiter limiter = io.github.resilience4j.timelimiter.TimeLimiter.of("wire",
+                io.github.resilience4j.timelimiter.TimeLimiterConfig.custom().timeoutDuration(Duration.ofSeconds(8)).cancelRunningFuture(true).build());
+        AnswerLlm model = new ResilientAnswerLlm(new GroqAnswerLlm(AnswerLlmConfig.chatModel(props), "llama-test"), breaker, limiter);
+        List<AnswerCandidate> posts = List.of(new AnswerCandidate(1, 101, "Caching", "databases", "ana", java.time.Instant.EPOCH, "Keep page one in Redis for 45 seconds."));
+
+        AnswerGenerator.Result result = new AnswerGenerator(props, new io.micrometer.core.instrument.simple.SimpleMeterRegistry())
+                .generate("how long should I cache a feed", posts, model);
+
+        assertThat(result.response().status()).isEqualTo(AnswerStatus.ANSWERED);
+        assertThat(result.response().answer()).isEqualTo("Cache page one for 45 seconds [1].");
+        assertThat(requests.get()).as("two HTTP requests: the first reply, and exactly one retry").isEqualTo(2);
+        assertThat(bodies.get(0)).doesNotContain(AnswerPrompt.RETRY_INSTRUCTION);
+        assertThat(bodies.get(1)).contains(AnswerPrompt.RETRY_INSTRUCTION);
+        assertThat(auth).containsExactly("Bearer " + KEY, "Bearer " + KEY);
+        assertThat(breaker.getMetrics().getNumberOfSuccessfulCalls()).isEqualTo(2);
+        assertThat(breaker.getMetrics().getNumberOfFailedCalls()).isZero();
+    }
+
+    @Test
+    void aReplyThatStaysUncitedOverTheRealClientStopsAfterTwoRequests() {
+        replies = List.of("No citations here.");
+        AnswerProperties props = new AnswerProperties(true, 6, 1200, Duration.ofMinutes(10), Duration.ofSeconds(8), false, List.of(),
+                new AnswerProperties.RateLimit(10), new AnswerProperties.Breaker(10, 5, 50, Duration.ofSeconds(30)),
+                new AnswerProperties.Llm(KEY, "http://127.0.0.1:" + server.getAddress().getPort() + "/openai", "llama-test", ""));
+        AnswerLlm model = new GroqAnswerLlm(AnswerLlmConfig.chatModel(props), "llama-test");
+        List<AnswerCandidate> posts = List.of(new AnswerCandidate(1, 101, "Caching", "databases", "ana", java.time.Instant.EPOCH, "Keep page one in Redis."));
+
+        AnswerGenerator.Result result = new AnswerGenerator(props, new io.micrometer.core.instrument.simple.SimpleMeterRegistry())
+                .generate("how long should I cache a feed", posts, model);
+
+        assertThat(result.response().status()).isEqualTo(AnswerStatus.NO_ANSWER);
+        assertThat(result.cacheTtl()).isEqualTo(Duration.ofSeconds(30));
+        assertThat(requests.get()).isEqualTo(2);
     }
 
     @Test

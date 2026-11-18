@@ -601,11 +601,19 @@ and the summary card is simply absent (`NO_ANSWER` shows a small friendly note i
 4. **The reply is not trusted either.** A tolerant `NO_ANSWER` check (case, quotes, punctuation); HTML, URLs and markdown links are
    stripped server-side (plain text only); every `[n]` must name a post that was really sent. Invalid numbers are dropped, valid ones are
    **renumbered 1..k in order of first appearance** with the text rewritten to match, and only the cited posts are returned as sources.
-   An answer left with no valid citation is ungrounded and becomes `NO_ANSWER`.
+   An answer left with no valid citation is ungrounded: the model gets one retry (step 5), and if that is still uncited it becomes `NO_ANSWER`.
+   **One retry for an uncited reply.** Sometimes the model answers correctly but leaves out every `[n]`. If the reply said something but
+   no valid citation survived (a reply of only a link or markup counts too), the model is called **once more**, with `Cite every claim with
+   [n] using the post numbers.` appended to the user message after the posts block (outside the data, so no post can forge it). It is
+   *not* retried when the model refused (a genuine `NO_ANSWER`), when the first call failed or timed out, or when the first reply was
+   already cited. The retry shares the one `GROQ_TIMEOUT` budget (it gets only what the first call left, and is skipped when under 1 s
+   is left), goes through the same circuit breaker as any call (counted by its transport outcome: an uncited reply is a success, a
+   retry that errors or times out is a failure), and costs the caller nothing extra: the rate limit is charged once per HTTP request.
+   Still uncited after the retry: `NO_ANSWER`, cached for only 30 seconds. If the retry call itself fails: `UNAVAILABLE`.
 5. **Resilience.** A hard time limit (`GROQ_TIMEOUT`, default 8 s, no SDK retries) and a Resilience4j circuit breaker `answer-llm`
    (50% of the last 10 calls, open for 30 s). The model client is a bean only when the flag is on **and** a key and a model are set.
 6. **Cache.** Redis, key = prompt version + normalised query (lower case, collapsed whitespace) + model, 10 minute TTL. `ANSWERED` and
-   `NO_ANSWER` are cached, `UNAVAILABLE` never. Redis down means a cold call, never an error.
+   `NO_ANSWER` are cached (a `NO_ANSWER` that went through the retry for only 30 s), `UNAVAILABLE` never. Redis down means a cold call, never an error.
 7. **Rate limit.** 10 requests per minute per user id (signed in) or per client IP, checked *before* the cache (so hits count). Redis
    `INCR`; if Redis fails the same window is kept in memory. A switched-off feature uses no budget.
 
@@ -655,7 +663,7 @@ then a question gets the small "no summary yet" note instead (see the limits bel
 - Answers are in English whatever the language of the question; Groq's free tier has its own rate limits.
 - **Faithfulness.** The model can add small details the posts do not state, or tilt a claim. In the demo run one answer said `top` ranks posts "regardless of age" while its source says "inside a time window", and a rank formula was shortened to "score divided by age". Every claim carries a clickable citation and the card says "AI-generated, check the sources" for exactly this reason; the citations are checked to point at posts that were really sent, but not that the sentence next to them is faithful.
 - **Cautious refusal.** When the posts do not clearly answer, the model says so and the card shows a "no summary yet" note instead of guessing: on an off-topic question and on a gibberish query it replied `NO_ANSWER` in 16 of 16 samples. The same caution means a borderline question (one where no post states the specific figure asked about) is often declined too.
-- **A forgotten citation discards a good answer.** If the model answers correctly but leaves out every `[n]` marker, the answer counts as ungrounded and becomes `NO_ANSWER`, and that result is cached for ten minutes (it happened in 3 of 18 samples of one question). A single retry on an uncited reply would fix it; it is not built.
+- **A forgotten citation costs a second model call.** The model sometimes answers correctly but leaves out every `[n]` (3 of 18 samples of one question before the retry existed). Such a reply is now retried once (see "One retry for an uncited reply"), which adds one more model round trip to those requests (a whole warm request took 0.7 to 1.6 s in the live run, so expect roughly double for the rare retried one). If the retry is still uncited the card shows the "no summary yet" note, but for 30 seconds at most instead of ten minutes. A model that keeps leaving citations out would still lose its answer; it cannot hallucinate a citation, because every `[n]` is checked against the posts that were sent.
 - **Groq's own rate limit.** The free tier can answer `429` when the model is hit hard (it happened during testing); the app then returns `UNAVAILABLE` for that call, the card is absent, and nothing is cached.
 
 ## The hot feed

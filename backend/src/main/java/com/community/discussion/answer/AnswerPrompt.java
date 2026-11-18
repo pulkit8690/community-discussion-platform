@@ -10,8 +10,14 @@ import java.util.List;
  */
 final class AnswerPrompt {
 
-    /** Part of the cache key: bump it when the rules below change. */
-    static final String VERSION = "v1";
+    /** Part of the cache key: bump it when the rules below, or how a reply is judged and retried, change. v2: one retry on an uncited reply. */
+    static final String VERSION = "v2";
+
+    /**
+     * Appended to the user message of the single retry, AFTER the closing {@code </posts>}: it is our instruction, outside the
+     * data block, so no post text can forge or remove it.
+     */
+    static final String RETRY_INSTRUCTION = "Cite every claim with [n] using the post numbers.";
 
     static final String SYSTEM = """
             You answer questions for a community forum using ONLY the posts inside <posts>...</posts>.
@@ -39,6 +45,11 @@ final class AnswerPrompt {
         }
         user.append("</posts>\nAnswer the question using only the posts above.");
         return new Built(SYSTEM, user.toString());
+    }
+
+    /** The user message for the retry: the same prompt, plus the extra citation instruction. */
+    static String retryUser(String user) {
+        return user + "\n\n" + RETRY_INSTRUCTION;
     }
 
     static String escape(String text) {
