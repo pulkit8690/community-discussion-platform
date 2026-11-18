@@ -8,6 +8,11 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/communities/community-list-page').then((m) => m.CommunityListPage),
   },
   {
+    path: 'communities',
+    title: 'All communities',
+    loadComponent: () => import('./pages/communities/community-list-page').then((m) => m.CommunityListPage),
+  },
+  {
     path: 'login',
     title: 'Log in',
     loadComponent: () => import('./pages/login/login-page').then((m) => m.LoginPage),

@@ -52,15 +52,71 @@ export interface MeResponse {
 
 // ---- communities and feed -----------------------------------------------------------------------
 
+export type Visibility = 'PUBLIC' | 'PRIVATE';
+export type MemberRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+export type MemberStatus = 'ACTIVE' | 'PENDING';
+
+/** The caller's own row in a community. Absent (null) for an anonymous caller or a user with no row. */
+export interface Membership {
+  role: MemberRole;
+  status: MemberStatus;
+}
+
 export interface CommunityResponse {
   id: number;
   slug: string;
   name: string;
+  /** null in a LIST for a private community the caller is not an active member of (name only). */
   description: string | null;
   createdAt: string;
-  /** null for the seeded communities, which nobody owns and nobody can delete. */
+  /** null for the seeded communities, which nobody owns and nobody can delete (and for a private one in a list). */
   ownerId: number | null;
   ownerName: string | null;
+  visibility: Visibility;
+  /** ACTIVE members; null in a list for a private community the caller is not a member of. */
+  memberCount: number | null;
+  /** Usernames of the owner and the admins; empty when hidden. */
+  admins: string[];
+  myMembership: Membership | null;
+}
+
+export interface MemberView {
+  username: string;
+  role: MemberRole;
+  since: string;
+}
+
+export interface JoinRequestView {
+  username: string;
+  requestedAt: string;
+}
+
+export type JoinDecision = 'APPROVE' | 'REJECT';
+
+export type ReportReason = 'SPAM' | 'HARASSMENT' | 'OFF_TOPIC' | 'OTHER';
+export type ReportStatus = 'OPEN' | 'DISMISSED' | 'ACTIONED';
+
+export interface ReportView {
+  id: number;
+  targetType: 'POST' | 'COMMENT';
+  targetId: number;
+  /** The post the report is about (for a comment, its post); null once gone. */
+  postId: number | null;
+  reason: ReportReason;
+  details: string | null;
+  status: ReportStatus;
+  /** A username, never an email. */
+  reporter: string;
+  createdAt: string;
+  /** The post title or the start of the comment; null once the item is gone. */
+  excerpt: string | null;
+}
+
+export interface ReportPage {
+  items: ReportView[];
+  page: number;
+  size: number;
+  hasNext: boolean;
 }
 
 export interface CreateCommunityRequest {
@@ -70,6 +126,8 @@ export interface CreateCommunityRequest {
   name: string;
   /** Up to 500 characters; optional. */
   description?: string;
+  /** Fixed for life. Omitted means PUBLIC. */
+  visibility?: Visibility;
 }
 
 export interface FeedItem {
@@ -84,6 +142,8 @@ export interface FeedItem {
   communityId: number;
   createdAt: string;
   commentCount: number;
+  /** The slug of the post's community (used by the cross-community feeds). */
+  communitySlug: string;
 }
 
 export interface FeedResponse {

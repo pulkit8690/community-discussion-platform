@@ -15,4 +15,10 @@ export class FeedApi {
     const params = new HttpParams().set('page', page).set('size', size);
     return this.http.get<FeedResponse>(`/api/communities/${encodeURIComponent(slug)}/feed`, { params });
   }
+
+  /** The feed across every public community (public). Same paging rules as a community feed. */
+  popular(page = 0, size = 20): Observable<FeedResponse> {
+    const params = new HttpParams().set('page', page).set('size', size);
+    return this.http.get<FeedResponse>('/api/popular', { params });
+  }
 }
